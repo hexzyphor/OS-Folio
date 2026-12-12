@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: os-atlas-production
+  group: os-folio-production
   cancel-in-progress: false
 
 jobs:
@@ -38,7 +38,7 @@ jobs:
             node --check "$script"
           done
 
-      - name: Deploy static assets to os-atlas
+      - name: Deploy static assets to os-folio
         run: npx --yes wrangler@4 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

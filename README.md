@@ -1,6 +1,6 @@
 # OS-Folio
 
-**[English](https://os-atlas.yanzanlc.workers.dev/?lang=en) · [中文版](https://os-atlas.yanzanlc.workers.dev/?lang=zh)**
+**[English](https://os-folio.yanzanlc.workers.dev/?lang=en) · [中文版](https://os-folio.yanzanlc.workers.dev/?lang=zh)**
 
 An interactive operating-system family tree and historical timeline. Explore system origins, branches and the ideas that shaped computing—with bilingual content, colorful logos, maintenance filters and fullscreen views.
 
