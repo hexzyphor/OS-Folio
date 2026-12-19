@@ -11,7 +11,7 @@ CATALOG = json.loads((ROOT / "dist/catalog.json").read_text())
 OUT_PATH = ROOT / "research/catalog-sources.json"
 
 API = "https://en.wikipedia.org/w/api.php"
-HEADERS = {"User-Agent": "OS-Folio/1.0 (https://github.com/yanzanlc/os-atlas; educational OS history project)"}
+HEADERS = {"User-Agent": "OS-Folio/1.0 (https://github.com/hexzyphor/OS-Folio; educational OS history project)"}
 
 VENDOR_SYNONYMS = {
     "dec": ["digital equipment", "dec", "pdp", "vax"],

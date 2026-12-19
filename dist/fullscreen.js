@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { t } from './i18n.js?v=20261214-2';
 
 // Fullscreen the document so drawers, previews and modal dialogs stay visible.
 export function createAtlasFullscreen({ getView, onChange }) {

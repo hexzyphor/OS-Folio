@@ -1,11 +1,11 @@
 (function () {
   'use strict';
 
-  var storageKey = 'os-folio-theme-v2';
+  var storageKey = 'os-folio-theme-v3';
   var evaThemeKey = 'os-folio-eva-theme';
   var evaFxKey = 'os-folio-eva-fx';
   var root = document.documentElement;
-  var current = 'eva';
+  var current = 'dark';
   var container;
 
   var EVA_META_COLORS = {
@@ -23,7 +23,7 @@
 
   function normalize(value) {
     if (value === 'light' || value === 'dark' || value === 'eva') return value;
-    return 'eva';
+    return 'dark';
   }
 
   function readEvaSubTheme() {
@@ -117,7 +117,7 @@
     try {
       return normalize(localStorage.getItem(storageKey));
     } catch (_) {
-      return 'eva';
+      return 'dark';
     }
   }
 
@@ -139,7 +139,7 @@
   function ready() {
     container = document.getElementById('theme-switcher');
     if (container) {
-      var order = ['eva', 'dark', 'light'];
+      var order = ['dark', 'light', 'eva'];
       container.innerHTML = order.map(function (id) {
         return '<button type="button" role="radio" data-theme-choice="' + id + '" aria-checked="' + String(id === current) + '">' +
           ICONS[id] + '<span class="theme-choice-label"></span></button>';
@@ -157,6 +157,7 @@
   else ready();
 
   document.addEventListener('atlas:languagechange', updateControls);
+  document.addEventListener('atlas:languageready', updateControls);
   window.addEventListener('storage', function (event) {
     if (event.key === storageKey || event.key === null) apply(event.newValue, false);
   });

@@ -26,7 +26,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRATCH = pathlib.Path(os.environ.get('OS_FOLIO_LOGO_CACHE', ROOT / 'research/cache'))
 LOGOS_DIR = ROOT / 'dist/logos'
-UA = 'OSFolioLogoCollector/1.1 (https://github.com/yanzanlc/os-atlas; educational OS history reference)'
+UA = 'OSFolioLogoCollector/1.1 (https://github.com/hexzyphor/OS-Folio; educational OS history reference)'
 
 
 def norm(s):

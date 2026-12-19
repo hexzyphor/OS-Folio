@@ -16,7 +16,7 @@ DATA = json.loads(SRC_PATH.read_text())
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 WD_API = "https://www.wikidata.org/w/api.php"
-HEADERS = {"User-Agent": "OS-Folio/1.0 (https://github.com/yanzanlc/os-atlas; educational OS history project)"}
+HEADERS = {"User-Agent": "OS-Folio/1.0 (https://github.com/hexzyphor/OS-Folio; educational OS history project)"}
 
 # Skip systems that matched a broader umbrella/hardware/company page where P856 wouldn't be the OS's own site
 SKIP_UMBRELLA_TITLES = {

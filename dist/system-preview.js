@@ -1,4 +1,4 @@
-import { localizeUI, t } from './i18n.js';
+import { localizeUI, t } from './i18n.js?v=20261214-2';
 let previewSequence = 0;
 
 export function createSystemPreview({

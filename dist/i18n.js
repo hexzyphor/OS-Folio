@@ -22,6 +22,8 @@ const copy = {
 'Linux 全景 · 已开启':'Linux Panorama · ON','正在载入…':'Loading…','Linux 全景数据载入失败，请稍后重试。':'Unable to load Linux Panorama data. Please try again.','已收起 Linux 发行版全景，恢复主图精简视图':'Linux Panorama hidden; restored concise overview','按需载入 FabioLolix/LinuxTimeline 完整 Linux 衍生发行版谱系':'Load the full FabioLolix/LinuxTimeline Linux distribution tree on demand','GFDL 1.3+ · 可选「Linux 全景 +464」按需展开':'GFDL 1.3+ · Optional “Linux Panorama +464” expansion'
 };
 const patterns = [
+ [/^(\d+) 个谱系分支$/,(_,n)=>`${n} lineage ${n==='1'?'branch':'branches'}`],
+ [/^(\d+) 个影响关系$/,(_,n)=>`${n} design ${n==='1'?'influence':'influences'}`],
  [/^(.+) · (\d+) 个谱系分支$/,(_,name,n)=>`${name} · ${n} lineage branches`],
  [/^(.+) · (\d+) 个可见分支$/,(_,name,n)=>`${name} · ${n} visible branches`],
  [/^(.+) · (\d+) 个影响关系$/,(_,name,n)=>`${name} · ${n} design influences`],
@@ -31,7 +33,7 @@ const patterns = [
  [/^收拢 (.+) 的 (\d+) 个后继$/,(_,name,n)=>`Collapse ${n} descendants of ${name}`],
  [/^展开 (.+) 的 (\d+) 个直接后继$/,(_,name,n)=>`Expand ${n} direct descendants of ${name}`],
  [/^展开 (.+) 的中间分支$/,(_,name)=>`Explore the intermediate branches of ${name}`],
- [/^经 (\d+) 个中间节点$/,(_,n)=>`via ${n} systems`],
+ [/^经 (\d+) 个中间节点$/,(_,n)=>`via ${n} ${n==='1'?'system':'systems'}`],
  [/^(.+) 的分支$/,(_,name)=>`${name} branches`],
  [/^分支层级 (\d+)$/,(_,n)=>`Generation ${n}`],
  [/^(.+)，(\d+)年，查看详情$/,(_,name,y)=>`${name}, ${y}. View details`],
@@ -57,15 +59,17 @@ const patterns = [
  [/^展开 Linux 全景 \(\+(\d+)\)$/,(_,n)=>`Expand Linux Panorama (+${n})`],
  [/^已载入 Linux 发行版全景（\+(\d+) 个发行版）$/,(_,n)=>`Loaded Linux Panorama (+${n} distributions)`]
 ];
-let language='zh';
-try {const requested=new URL(location.href).searchParams.get('lang'); const saved=localStorage.getItem('os-folio-language')||localStorage.getItem('os-atlas-language'); language=requested==='en'||(!requested&&saved==='en')?'en':'zh';}catch{}
+const LANG_STORAGE_KEY='os-folio-language-v2';
+let language='en';
+try {const requested=new URL(location.href).searchParams.get('lang'); const saved=localStorage.getItem(LANG_STORAGE_KEY); language=requested==='zh'||(!requested&&saved==='zh')?'zh':'en';}catch{}
+document.documentElement.lang=language==='en'?'en':'zh-CN';
 export const getLanguage=()=>language;
 export function t(text){if(language!=='en'||!text)return text;const clean=String(text).trim();if(copy[clean])return String(text).replace(clean,copy[clean]);if(!/[\u3400-\u9fff]/.test(clean))return text;for(const [pattern,replace] of patterns)if(pattern.test(clean))return String(text).replace(clean,clean.replace(pattern,replace));return text;}
 const originals=new WeakMap();
 const attrOriginals=new WeakMap();
 const attrs=['aria-label','title','placeholder','alt','label'];
 let observer=null;
-const excluded='script,style,code,textarea,[data-no-i18n],#world,#minimap';
+const excluded='script,style,code,textarea,[data-no-i18n],#world,#minimap-svg';
 function translateText(node){
  const current=node.nodeValue,record=originals.get(node);
  if(!record&&language==='zh')return;
@@ -112,7 +116,7 @@ export function setLanguage(next){
  if(language===selected)return;
  language=selected;
  document.documentElement.lang=language==='en'?'en':'zh-CN';
- try{localStorage.setItem('os-folio-language',language);}catch{}
+ try{localStorage.setItem(LANG_STORAGE_KEY,language);}catch{}
  const url=new URL(location.href);url.searchParams.set('lang',language);history.replaceState(null,'',url.pathname+url.search+url.hash);
  observer?.disconnect();
  document.dispatchEvent(new CustomEvent('atlas:languagechange',{detail:{language}}));
@@ -123,6 +127,7 @@ function updateButton(){const button=document.querySelector('#language-toggle');
 export function startLocalization(prepareLanguage){
  const url=new URL(location.href);url.searchParams.set('lang',language);history.replaceState(null,'',url.pathname+url.search+url.hash);
  document.documentElement.lang=language==='en'?'en':'zh-CN';
+ document.dispatchEvent(new CustomEvent('atlas:languageready',{detail:{language}}));
  localizeUI();updateButton();
  const button=document.querySelector('#language-toggle');
  button?.addEventListener('click',async()=>{
@@ -140,4 +145,8 @@ export function startLocalization(prepareLanguage){
   }
  });
  observeBody();
+}
+if(typeof document!=='undefined'){
+ if(document.body){if(language==='en')localizeUI();updateButton();}
+ document.dispatchEvent(new CustomEvent('atlas:languageready',{detail:{language}}));
 }

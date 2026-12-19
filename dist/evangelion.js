@@ -29,6 +29,7 @@
   }
 
   const isEvaActive = () => root.getAttribute('data-eva') === 'true';
+  let evaLayout = isEvaActive();
 
   /* ------------------------------------------------------------------
      1. EVA Palette Switcher (ORIGINAL | RED | MODERN | MONO)
@@ -279,7 +280,11 @@
     } else if (magiDialog?.open) {
       magiDialog.close();
     }
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    const nextEvaLayout = theme === 'eva';
+    if (evaLayout !== nextEvaLayout) {
+      evaLayout = nextEvaLayout;
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    }
   });
 
   renderMetrics();

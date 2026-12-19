@@ -236,7 +236,8 @@ html[data-theme] .bridge-label:hover { fill: var(--accent); }
 .edge { transition: opacity 200ms ease, stroke-width 180ms ease; }
 .edges.has-trace .edge:not(.traced) { opacity: .11; }
 .edges.has-trace .edge.traced { opacity: 1; stroke-width: 2.5; }
-.edges.has-trace:not(.heavy-trace) .edge.traced.kernel, .edges.has-trace:not(.heavy-trace) .edge.traced.influence { animation: folio-dash-flow 1.4s linear infinite; }
+/* Advance by 0.75 SVG units per step to limit repaints of a stationary highlighted route. */
+.edges.has-trace:not(.heavy-trace) .edge.traced.kernel, .edges.has-trace:not(.heavy-trace) .edge.traced.influence { animation: folio-dash-flow 1.4s steps(32, end) infinite; }
 @keyframes folio-dash-flow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 #world .node-cluster { transition: opacity 180ms ease; }
 #world.has-node-trace .node-cluster:not(.traced-node) { opacity: .44; }

@@ -1,4 +1,4 @@
-import {t,localizeUI} from './i18n.js';
+import {t,localizeUI} from './i18n.js?v=20261214-2';
 
 const DEFAULT_START = 1951, END = 2026, LABEL = 170;
 const hasRecordedEnd = item => Number.isFinite(item.endYear) && item.endYear >= item.year;
