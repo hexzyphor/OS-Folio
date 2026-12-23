@@ -1,0 +1,202 @@
+/* The landing tree has its own spacing. Detailed graphs retain their
+   disclosure controls, minimap and chronological event band. */
+.map-actions [hidden], .overview-selection [hidden], #overview-actions [hidden],
+.map-shell:not(.is-overview) .via-key { display: none !important; }
+#overview-options { display: none; }
+.is-overview .map-main { container: overview / inline-size; display: flex; flex-direction: column; }
+html[data-theme] .is-overview .map-toolbar,
+html[data-theme] .is-overview .branch-toolbar {
+  min-height: 56px;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 9px 18px;
+}
+.is-overview .map-title { flex: 1; min-width: 0; }
+.is-overview .map-title strong { font-size: 14px; white-space: nowrap; max-width: none; }
+.is-overview #visible-count { white-space: nowrap; font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+html[data-theme] .is-overview .atlas-totals { display: none; }
+.is-overview .branch-picker { flex: 0 1 280px; min-width: 0; }
+.is-overview .branch-search-box { width: 100%; }
+.is-overview .branch-shortcuts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+.is-overview .activity-filter { margin-left: auto; }
+.is-overview .sidebar-bottom { padding-top: 12px; }
+html[data-theme] .is-overview .connection-key { gap: 9px; padding: 10px 10px 6px; }
+.via-key b { text-align: center; width: 22px; letter-spacing: 1.4px; }
+.is-overview #eva-hud-telemetry { display: none; }
+/* Let the graph use the space left by the actual toolbar rows. */
+html:not([data-atlas-fullscreen]) .is-overview .map-main {
+  min-height: min(1060px, calc(100dvh - 134px));
+}
+html:not([data-atlas-fullscreen]) .is-overview .graph-viewport {
+  flex: 1 0 430px;
+  height: auto;
+}
+@media (min-width:761px) and (max-height:790px) {
+  html[data-theme]:not([data-eva]) .is-overview .family-sidebar { padding: 16px 10px 12px; }
+  html[data-theme]:not([data-eva]) .is-overview .family-button[data-family] { min-height: 35px; padding-block: 5px; }
+  .is-overview .section-label { margin-bottom: 10px; }
+}
+
+/* Route markers stay in the gap between cards, with a generous hit target. */
+.is-overview .edge { stroke-width: 1.8; stroke-linecap: round; opacity: .74; }
+.is-overview .edge.influence { stroke-dasharray: 1 5; }
+.is-overview .edge.kernel { stroke-dasharray: 6 5; }
+.edges.has-trace .edge:not(.traced) + .overview-bridge:not(:hover,:focus-visible) { opacity: .3; }
+html[data-theme] .is-overview .overview-bridge { stroke: none; outline: none; }
+.overview-bridge .via-disc { fill: var(--p-canvas); stroke: var(--p-dim); stroke-width: 1; }
+.overview-bridge path { fill: none; stroke: var(--p-secondary); stroke-linecap: round; stroke-width: 2.2; }
+.overview-bridge:is(:hover,:focus-visible) .via-disc { fill: var(--p-selected); stroke: var(--accent); stroke-width: 2; }
+.overview-bridge:is(:hover,:focus-visible) path { stroke: var(--accent); }
+.is-overview .node-logo { transform: translate(-3px,-3px) scale(1.14); }
+html[data-theme] .is-overview .node-year { fill: var(--p-secondary); font: 12.5px var(--sans); letter-spacing: .35px; }
+html[data-theme] .is-overview .node-bg { stroke-opacity: .53; }
+html:not([data-eva]) .is-overview .node:is([data-system="unix"],[data-system="linux"],[data-system="msdos"]):not(.selected,:hover,:focus-visible) .node-bg {
+  fill: color-mix(in srgb, var(--node-color) 10%, var(--p-node));
+  stroke-opacity: .8;
+}
+html[data-theme] .is-overview .node:is(.selected,:hover,:focus-visible) .node-bg { stroke-opacity: 1; }
+.is-overview .node-activity { transform: translate(-4px, 4px); }
+.is-overview .zoom-controls { bottom: 12px; right: 14px; }
+#overview-actions {
+  position: absolute;
+  bottom: 12px;
+  left: 20px;
+  max-width: calc(100% - 205px);
+  font-size: 12px;
+  color: var(--p-muted);
+  cursor: default;
+}
+.overview-tip { min-height: 43px; display: flex; align-items: center; pointer-events: none; text-wrap: balance; }
+.overview-selection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--p-raised);
+  border: 1px solid var(--p-border);
+  border-radius: 10px;
+}
+.overview-selection strong { padding-inline: 9px; color: var(--p-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview-selection button { font-size: 12px; padding: 8px 10px; color: var(--p-secondary); border-radius: 7px; white-space: nowrap; }
+#overview-branch { color: var(--accent); background: var(--p-selected); }
+.overview-selection button:hover { color: var(--p-text); background: var(--p-hover); }
+#overview-clear svg { width: 14px; height: 14px; }
+#overview-groups:not([hidden]) {
+  display: flex;
+  align-items: stretch;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--p-border);
+  background: var(--p-surface);
+}
+#overview-groups button { font-size: 12px; color: var(--p-muted); border-bottom: 2px solid transparent; padding: 10px 0; flex: 1; }
+#overview-groups [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+#path-dialog {
+  padding: 26px;
+  width: min(420px,92vw);
+  max-height: 84dvh;
+  background: var(--p-surface);
+  border: 1px solid var(--p-border);
+  border-radius: 16px;
+  color: var(--p-text);
+}
+#path-dialog .close-button { top: 15px; right: 15px; }
+#path-title { margin: 9px 0 20px; font-size: 20px; font-weight: 600; }
+#path-systems { list-style: none; padding: 0; margin: 0; }
+#path-systems button { position: relative; display: flex; width: 100%; padding: 9px; align-items: center; gap: 14px; border-radius: 9px; font-size: 14px; }
+#path-systems button:hover { background: var(--p-hover); }
+#path-systems li:not(:first-child) button::before { content: ""; position: absolute; left: 22px; top: -8px; height: 16px; border-left: 1px solid var(--p-dim); }
+#path-systems .card-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; overflow: hidden; }
+#path-systems img { max-width: 100%; max-height: 100%; }
+#path-systems strong { font-weight: 500; }
+#path-systems li:is(:first-child,:last-child) strong { color: var(--accent); }
+#path-systems button > span:last-child { margin-left: auto; color: var(--p-muted); font-size: 13px; }
+
+@container overview (max-width: 1110px) {
+  .branch-shortcuts button:nth-child(n+5) { display:none; }
+}
+@container overview (max-width: 925px) {
+  .branch-shortcuts { display: none; }
+  .is-overview .branch-picker { flex: 1 1 auto; }
+  .is-overview .fullscreen-toggle span, .is-overview .map-title > svg { display: none; }
+}
+@container overview (max-width: 720px) {
+  .is-overview #visible-count { display: none; }
+  html[data-theme] .is-overview :is(.map-toolbar,.branch-toolbar) { gap: 6px; padding: 7px 10px; min-height: 50px; }
+  .is-overview .map-actions { gap: 5px; }
+  .is-overview .branch-picker { width: auto; }
+  .is-overview #overview-actions { left: 12px; max-width: calc(100% - 180px); }
+  .overview-tip { font-size: 11px; }
+}
+@container overview (max-width: 600px) {
+  html[data-theme] .is-overview .branch-toolbar { flex-wrap: wrap; order: -1; }
+  .is-overview .branch-picker { flex: 1 1 0; }
+  .is-overview .activity-filter { flex-basis: 100%; }
+  html:not([data-atlas-fullscreen]) #overview-options {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 0 10px;
+    height: 36px;
+    border-radius: 8px;
+    color: var(--p-secondary);
+    background: var(--p-subtle);
+    font-size: 12px;
+  }
+  #overview-options svg { width: 16px; height: 16px; }
+  html:not([data-atlas-fullscreen]) #overview-options[aria-expanded="true"] { color: var(--accent); background: var(--p-selected); }
+  html:not([data-atlas-fullscreen]) .map-main:has(#overview-options[aria-expanded="false"]) :is(.activity-filter,.map-toolbar) { display: none; }
+  .is-overview .activity-filter button { flex: 1; min-height: 28px; }
+  .is-overview .map-title { flex: 0 0 auto; }
+  .is-overview .map-title strong { display: none; }
+  .is-overview .map-actions { flex: 1; justify-content: space-between; flex-wrap: wrap; }
+  html[data-theme] .is-overview .map-actions .subtle-button { max-width: none; white-space: nowrap; font-size: 11px; padding: 6px 4px; }
+  .is-overview .map-about { flex-shrink: 0; }
+  .is-overview #overview-actions:has(.overview-selection:not([hidden])) { max-width: calc(100% - 24px); }
+  .is-overview #overview-actions:has(.overview-selection:not([hidden])) + .zoom-controls { display: none; }
+  #overview-groups { font-size: 11px; }
+  #overview-groups button { font-size: inherit; }
+}
+@media (min-width:621px) and (max-width:760px) {
+  html:not([data-eva]) .topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    height: auto;
+    padding-block: 12px 9px;
+    row-gap: 9px;
+  }
+  html:not([data-eva]) .topbar .main-nav { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  html:not([data-eva]) .topbar .main-nav button { flex: 1; }
+}
+@media (max-width:760px) {
+  .is-overview .map-title { display: none; }
+  html:not([data-atlas-fullscreen]) .is-overview .graph-viewport.fits-group { touch-action: pan-y; }
+  html:not([data-atlas-fullscreen]) .is-overview .map-main { min-height: calc(100dvh - 212px); }
+  html[data-eva] .is-overview .family-sidebar .section-label { display: none; }
+  html[data-eva]:not([data-atlas-fullscreen]) .is-overview .map-main { min-height: calc(100dvh - 250px); }
+  html[data-atlas-fullscreen] .is-overview .map-toolbar { height: auto; }
+  html[data-theme]:not([data-eva]) .is-overview .family-sidebar { padding-block: 6px; }
+  html:not([data-atlas-fullscreen]) .is-overview .graph-viewport { flex-basis: 448px; }
+}
+@media (max-width:375px) {
+  html:not([data-eva]) .topbar .brand-symbol,
+  html:not([data-eva]) .topbar .brand strong span { display: none; }
+  html:not([data-eva]) .topbar .brand strong { font-size: 14px; letter-spacing: .5px; }
+  html:not([data-eva]) .topbar { column-gap: 5px; }
+}
+@container overview (max-width: 350px) {
+  html[data-theme] .is-overview .map-actions .subtle-button { font-size: 10px; padding: 6px 3px; }
+  html[data-theme] .is-overview .panorama-toggle::before { display: none; }
+  .is-overview .map-actions { gap: 3px; }
+}
+@container overview (max-width: 335px) {
+  .is-overview #overview-actions { max-width: calc(100% - 155px); }
+  .is-overview #zoom-value { display: none; }
+  .overview-tip { line-height: 1.3; }
+  .overview-selection button { padding-inline: 6px; }
+  .is-overview #branch-search { text-overflow: ellipsis; }
+  #overview-groups { font-size: 10px; padding: 0 3px; }
+}
+@container overview (max-width: 306px) {
+  .is-overview .map-actions { flex-wrap: nowrap; }
+  html[data-theme] .is-overview .map-actions .subtle-button { white-space: normal; flex: 1; min-width: 0; justify-content: center; }
+}

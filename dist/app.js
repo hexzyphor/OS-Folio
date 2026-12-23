@@ -1,8 +1,9 @@
-import { createAtlasFullscreen } from './fullscreen.js?v=20261214-2';
+import { makeOverview, overviewLink } from './overview.js?v=1';
+import { createAtlasFullscreen } from './fullscreen.js?v=overview-1';
 import { matchesActivity, projectActivityGraph } from './activity.js';
-import { getLanguage, t, localizeUI, startLocalization } from './i18n.js?v=20261214-2';
+import { getLanguage, t, localizeUI, startLocalization } from './i18n.js?v=overview-1';
 import { familyIcon } from './family-icons.js?v=20261212-2';
-import { createSystemPreview } from './system-preview.js?v=20261214-2';
+import { createSystemPreview } from './system-preview.js?v=overview-1';
 import { applyDisclosure, createDisclosureGraph, createDisclosureReader } from './tree-disclosure.js?v=3';
 import { buildIndex, edgeActive, selectBranch, layoutTree, layoutChronoTree } from './lineage.js';
 const $ = s => document.querySelector(s);
@@ -22,7 +23,7 @@ const relationLabels={...relationNames};
 const year=2026;
 let systems=[],events=[],logos={},byId={},eventById={},activeFamily='all',view='tree',allExpanded=false,showEvents=true,directoryFamily='all',selected=null,lastFocus=null;
 let branchRoot=null,branchDepth=0,includeInfluence=false,branchSelection=null,graphRanks=new Map(),systemIndex=null;
-let expandedNodes=new Set(),collapsedNodes=new Set(),visibleGraphIds=new Set(),graphIsOverview=true,layoutMode='tree',chronoMeta=null,systemPreview=null,readDisclosure=null;
+let expandedNodes=new Set(),collapsedNodes=new Set(),visibleGraphIds=new Set(),layoutMode='tree',chronoMeta=null,systemPreview=null,readDisclosure=null;
 const isMapView=()=>view==='tree'||view==='timeline';
 const worldEl=$('#world'),graphSvgEl=$('#graph'),lodCanvasEl=$('#graph-lod-canvas'),minimapCanvasEl=$('#minimap-canvas'),zoomValueEl=$('#zoom-value'),minimapEl=$('#minimap'),chronoRulerEl=$('#chrono-ruler'),chronoTrackEl=$('#chrono-ruler-track');
 let minimapViewEl=null;
@@ -33,8 +34,10 @@ const VIRTUAL_THRESHOLD=100,CANVAS_LOD_VISIBLE_LIMIT=210;
 let scene={virtual:false,nodes:[],nodeMap:new Map(),edges:[],lifespans:[],inEdges:null,outEdges:null,activeCount:0,inactiveCount:0};
 let nodesLayerEl=null,lifespansLayerEl=null,mountedNodes=new Map(),mountedEdges=new Map(),mountedLifespans=new Map();
 let tracedNodeIds=new Set(),tracedEdgeKeys=new Set(),traceActive=false,canvasLodActive=false,mountedBounds=null,lastLodMode='',lastCamEventTime=0;
-const overviewPositions={ctss:[95,68],multics:[285,68],unix:[285,165],bsd:[510,90],freebsd:[735,60],openbsd:[985,100],gnu:[285,325],minix:[285,245],linux:[510,260],debian:[735,220],ubuntu:[985,225],arch:[735,310],android:[985,325],nextstep:[510,420],darwin:[735,425],macos:[985,425],ios:[985,505],cpm:[95,535],msdos:[285,535],windows95:[510,535],windowsnt:[510,625],windows11:[985,625],os360:[95,190],vms:[95,270],openvms:[95,335],qnx:[95,395],freertos:[285,420],beos:[735,535],haiku:[735,610]};
-const overviewIds=Object.keys(overviewPositions);
+// Preserve the timeline's broader selection independently of the landing tree.
+const timelineIds=new Set(['ctss','multics','unix','bsd','freebsd','openbsd','gnu','minix','linux','debian','ubuntu','arch','android','nextstep','darwin','macos','ios','cpm','msdos','windows95','windowsnt','windows11','os360','vms','openvms','qnx','freertos','beos','haiku']);
+let overview=null, overviewGroup='apple';
+const compactOverview=width=>width<760;
 const safeUrl=url=>{try{let u=new URL(url);return /^https?:$/.test(u.protocol)?u.href:'#'}catch{return '#'}};
 const graphAliases={aosp:'AOSP',rhel:'RHEL',windowsserver:'Windows Server',svr4:'UNIX SVR4'};
 function graphLabel(system){
@@ -90,13 +93,16 @@ function setView(next,{renderMap=true}={}){
  const nowMap=isMapView();
  const nextMode=next==='timeline'?'chrono':'tree';
  const modeChanged=nowMap&&layoutMode!==nextMode;
- if(!nowMap)pinnedNodeId=null;
  if(nowMap)layoutMode=nextMode;
  fullscreenController?.syncView();viewAnimation?.cancel();
  $('#tree-view')?.classList.toggle('active',nowMap);
  $('#directory-view')?.classList.toggle('active',next==='directory');
  $$('[data-view]').forEach(el=>el.classList.toggle('active',el.dataset.view===next));
- if(next==='directory'){renderDirectory();emitGraphTelemetry();}
+ if(next==='directory'){
+  renderDirectory();
+  if(pinnedNodeId)setPinnedNode(null);
+  else emitGraphTelemetry();
+ }
  else if(!renderMap)graphDatasetDirty=false; // The caller is about to render its chosen branch or system.
  else if(modeChanged||graphDatasetDirty){graphDatasetDirty=false;renderGraph(true);}
  else{requestAnimationFrame(()=>{const r=$('#graph-viewport').getBoundingClientRect();graphSize={width:r.width,height:r.height};transform();});emitGraphTelemetry();}
@@ -120,7 +126,7 @@ function renderNavigation(){
  const entries=Object.entries(families);
  $('#families').innerHTML=entries.map(([id,f])=>`<button class="family-button" data-family="${id}" style="--family-color:${f.color}">${familyIcon(id)}<span class="family-name">${esc(f.name)}</span><small></small></button>`).join('');
  $('#directory-filters').innerHTML=entries.map(([id,f])=>`<button data-dir-family="${id}" class="${id===directoryFamily?'active':''}">${esc(f.name)}</button>`).join('');
- const ids=linuxPanorama?['linux','debian','ubuntu','redhat','slackware','arch','gentoo','suse','fedora','knoppix']:['unix','bsd','debian','ubuntu','arch','windowsnt','android'];
+ const ids=linuxPanorama?['linux','debian','ubuntu','redhat','slackware','arch','gentoo','suse','fedora','knoppix']:['unix','bsd','linux','windowsnt','macos','android','arch'];
  $('#branch-shortcuts').innerHTML=ids.filter(id=>byId[id]).map(id=>`<button data-branch="${id}">${esc(byId[id].name)}</button>`).join('');
  syncNavigation();
 }
@@ -232,6 +238,19 @@ function getDisclosureGraph(){
 }
 function resetDisclosure(){expandedNodes.clear();collapsedNodes.clear();}
 function getGraphNodes(){
+ const home=layoutMode==='tree'&&activeFamily==='all'&&statusFilter==='all'&&!branchRoot&&!allExpanded&&!expandedNodes.size&&!collapsedNodes.size;
+ const group=home&&compactOverview(vp.clientWidth||window.innerWidth)?overviewGroup:null;
+ overview=home?makeOverview(graphById,group,pinnedNodeId):null;
+ $('.map-shell').classList.toggle('is-overview',home);
+ $('#overview-groups').hidden=!group;
+ if(!group)$('#overview-options').setAttribute('aria-expanded','false');
+ if(overview){
+  if(group)overviewGroup=overview.group;
+  branchSelection=null;
+  visibleGraphIds=new Set(overview.nodes.map(s=>s.id));
+  for(const button of $$('#overview-groups button'))button.setAttribute('aria-pressed',String(button.dataset.group===overviewGroup));
+  return overview.nodes;
+ }
  let list;
  if(branchRoot){branchSelection=selectBranch(graphSystems,branchRoot,{depth:branchDepth,influence:includeInfluence,year,index:graphIndex});list=branchSelection.nodes;}
  else {
@@ -251,7 +270,7 @@ function getGraphNodes(){
     if(layoutMode==='tree'&&linuxPanorama&&activeFamily==='linux'){
      base=pool;
     }else{
-     const core=pool.filter(s=>isRootInFam(s)||hasChildInFam(s)||overviewIds.includes(s.id));
+     const core=pool.filter(s=>isRootInFam(s)||hasChildInFam(s)||timelineIds.has(s.id));
      const rootIds=new Set(core.filter(isRootInFam).map(s=>s.id));
      const depth1=pool.filter(s=>(s.parents||[]).some(p=>rootIds.has(p.id)&&edgeActive(p,s,year)&&p.type!=='influence'));
      const chosen=new Set([...core,...depth1].map(s=>s.id));
@@ -261,7 +280,7 @@ function getGraphNodes(){
    const ids=new Set(base.map(s=>s.id));
    base.forEach(s=>(s.parents||[]).forEach(p=>{if(byId[p.id]&&byId[p.id].year<=year&&edgeActive(p,s,year))ids.add(p.id)}));
    list=list.filter(s=>ids.has(s.id));
-  }else if(!allExpanded&&statusFilter==='all')list=list.filter(s=>overviewIds.includes(s.id));
+  }else if(!allExpanded&&statusFilter==='all')list=list.filter(s=>timelineIds.has(s.id));
  }
  if(!expandedNodes.size&&!collapsedNodes.size){
   visibleGraphIds=new Set(list.map(s=>s.id));
@@ -276,15 +295,16 @@ function syncLayoutModeUI(){
 function layout(list){
  positions={};
  if(layoutMode==='chrono'){
-  graphIsOverview=false;
   const relevantEvents=(!branchRoot&&activeFamily==='all')?events:events.filter(e=>(e.related||[]).some(id=>visibleGraphIds.has(id)));
   const result=layoutChronoTree(list,{rootId:branchRoot,generations:branchSelection?.generation,events:relevantEvents,showEvents,maxYear:year});
   chronoMeta=result;positions=result.positions;graphW=result.width;graphH=result.height;graphRanks=result.ranks;
   return;
  }
  chronoMeta=null;
- graphIsOverview=statusFilter==='all'&&!branchRoot&&activeFamily==='all'&&!allExpanded&&list.every(s=>overviewPositions[s.id]);
- if(graphIsOverview){graphW=1120;graphH=710;graphRanks=new Map();for(const s of list){const [x,y]=overviewPositions[s.id];positions[s.id]={x,y}}return;}
+ if(overview){
+  positions=overview.positions;graphW=overview.width;graphH=overview.height;graphRanks=new Map();
+  return;
+ }
  const result=layoutTree(list,branchRoot,branchSelection?.generation);positions=result.positions;graphW=result.width;graphH=result.height;graphRanks=result.ranks;
 }
 function discloseNode(id,action){
@@ -349,7 +369,7 @@ function openBranch(id,push=true){if(!byId[id])return;if(!matchesActivity(byId[i
 function activateBranch(b){if(b.dataset.expandAll){branchDepth=0;includeInfluence=b.dataset.influence==='true';$('#branch-depth').value='0';$('#branch-influence').checked=includeInfluence;}openBranch(b.dataset.branch);}
 function clearBranch(){pinnedNodeId=null;resetDisclosure();branchRoot=null;branchSelection=null;allExpanded=false;activeFamily='all';history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
 function renderMinimap(){
- const visible=!graphIsOverview;
+ const visible=!overview;
  minimapEl.hidden=!visible;
  if(!visible){minimapViewEl=null;return;}
  const svg=$('#minimap-svg');
@@ -512,6 +532,7 @@ function renderChronoRuler(){
  }
 }
 function visibleParents(s,visibleIds){
+ if(overview)return overview.parents.get(s.id);
  const parents=s.parents||[];
  if(!parents.length)return parents;
  // The common single-parent case needs neither copying nor deduplication.
@@ -530,7 +551,21 @@ function visibleParents(s,visibleIds){
 }
 let viewportCandidates=null,canvasPaint=null,canvasSettleTimer=0,fullTraceId=null;
 let zoomPreview=false,suspendedSvg=false,lastViewportScale=null;
+function syncOverviewActions(){
+ const panel=$('#overview-actions');
+ panel.hidden=!overview;
+ if(!overview)return;
+ const selectedSystem=byId[pinnedNodeId];
+ const actions=panel.querySelector('.overview-selection');
+ panel.querySelector('.overview-tip').hidden=!!selectedSystem;
+ actions.hidden=!selectedSystem;
+ if(selectedSystem){
+  actions.querySelector('strong').textContent=graphAliases[selectedSystem.id]||selectedSystem.name;
+  $('#overview-branch').hidden=!hasBranches(pinnedNodeId);
+ }
+}
 function emitGraphTelemetry(){
+ syncOverviewActions();
  const selId=pinnedNodeId||selected;
  const selNode=selId&&byId[selId]?byId[selId]:null;
  document.dispatchEvent(new CustomEvent('atlas:graphchange',{detail:{
@@ -555,17 +590,18 @@ function nodeMarkup(n){
  const isAnc=branchSelection?.ancestors.has(s.id);
  const isTraced=traceActive&&tracedNodeIds.has(s.id);
  const kindTxt=getLanguage()==='en'?(s.kind.length>13?s.kind.slice(0,12)+'…':s.kind):(s.kind.length>5?s.kind.slice(0,4)+'…':s.kind);
- return `<g class="node-cluster${isTraced?' traced-node':''}" data-node-id="${esc(s.id)}" transform="translate(${n.x-74},${n.y-24})"><g class="node ${isSel?'selected':''} ${isAnc?'ancestor-node':''}" role="button" tabindex="0" data-system="${esc(s.id)}" aria-label="${esc(t(`${s.name}，${s.year}年，点击高亮关联线路`))}" style="--node-color:${c}"><rect class="node-bg" width="148" height="48" rx="9"/><rect class="node-accent-bar" x="1" y="9" width="2.5" height="30" rx="1.25" fill="${c}"/>${s.activity==='active'||s.activity==='inactive'?`<circle class="node-activity ${s.activity}" cx="139" cy="8" r="3"><title>${esc(t(s.activity==='active'?'活跃':'不活跃'))}</title></circle>`:''}<g class="node-logo-hit" data-preview-system="${esc(s.id)}"><rect x="6" y="7" width="32" height="34" rx="8" fill="transparent"/>${l?`${l.needsLightPlate?'<rect class="node-logo-plate" x="9" y="11" width="26" height="26" rx="6"/>':''}<image class="node-logo" href="${esc(l.file)}" x="12" y="14" width="20" height="20" />`:`<rect class="node-monogram-ring" x="9" y="11" width="26" height="26" rx="7"/><text x="22" y="28" text-anchor="middle" class="node-initial">${esc(n.mono)}</text>`}</g><text class="node-label" x="41" y="23" style="font-size:${n.size}px">${esc(n.label)}</text><text class="node-year" x="41" y="38">${s.year} · ${esc(kindTxt)}</text></g>${n.controls??=nodeControls(s)}</g>`;
+ const subline=overview?s.year:`${s.year} · ${esc(kindTxt)}`;
+ return `<g class="node-cluster${isTraced?' traced-node':''}" data-node-id="${esc(s.id)}" transform="translate(${n.x-74},${n.y-24})"><g class="node ${isSel?'selected':''} ${isAnc?'ancestor-node':''}" role="button" tabindex="0" data-system="${esc(s.id)}" aria-label="${esc(t(`${s.name}，${s.year}年，点击高亮关联线路`))}" style="--node-color:${c}"><rect class="node-bg" width="148" height="48" rx="9"/><rect class="node-accent-bar" x="1" y="9" width="2.5" height="30" rx="1.25" fill="${c}"/>${s.activity==='active'||s.activity==='inactive'?`<circle class="node-activity ${s.activity}" cx="139" cy="8" r="3"><title>${esc(t(s.activity==='active'?'活跃':'不活跃'))}</title></circle>`:''}<g class="node-logo-hit" data-preview-system="${esc(s.id)}"><rect x="6" y="7" width="32" height="34" rx="8" fill="transparent"/>${l?`${l.needsLightPlate?'<rect class="node-logo-plate" x="9" y="11" width="26" height="26" rx="6"/>':''}<image class="node-logo" href="${esc(l.file)}" x="12" y="14" width="20" height="20" />`:`<rect class="node-monogram-ring" x="9" y="11" width="26" height="26" rx="7"/><text x="22" y="28" text-anchor="middle" class="node-initial">${esc(n.mono)}</text>`}</g><text class="node-label" x="41" y="23" style="font-size:${n.size}px">${esc(n.label)}</text><text class="node-year" x="41" y="38">${subline}</text></g>${overview?'':(n.controls??=nodeControls(s))}</g>`;
 }
 function edgeMarkup(e){
  e.d??=edgePath(e.a,e.b,e.isSec);
  if(e.title==null){
   const via=e.parent.via||[],english=getLanguage()==='en';
   const route=via.length?(english?' · via ':' · 经由 ')+via.map(id=>byId[id].name).join(english?', ':'、'):'';
-  e.title=`${byId[e.from].name} → ${byId[e.to].name} · ${relationNames[e.type]}${route} · ${e.parent.note||''}`;
+  e.title=`${byId[e.from].name} → ${byId[e.to].name} · ${relationNames[e.type]}${route}${e.parent.note?' · '+e.parent.note:''}`;
  }
  const isTraced=traceActive&&tracedEdgeKeys.has(e.key);
- return `<path class="edge ${esc(e.type)}${e.isSec?' secondary-edge':''}${isTraced?' traced':''}" data-key="${esc(e.key)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${e.d}" stroke="${e.color}" style="--edge-color:${e.color}"><title>${esc(e.title)}</title></path>`;
+ return `<path class="edge ${esc(e.type)}${e.isSec?' secondary-edge':''}${isTraced?' traced':''}" data-key="${esc(e.key)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${e.d}" stroke="${e.color}" style="--edge-color:${e.color}"><title>${esc(e.title)}</title></path>${e.marker||''}`;
 }
 function parseSvgGroup(markup){
  const host=document.createElementNS(SVG_NS,'svg');
@@ -986,6 +1022,7 @@ function renderGraph(refit=true,options={}){
   if(s.activity==='active')activeCount++;else if(s.activity==='inactive')inactiveCount++;
   const label=graphLabel(s),c=families[s.family]?.color||'#aaa';
   const mono=s.name.replace(/[^a-zA-Z0-9]/g,'').slice(0,2).toUpperCase()||'OS';
+  if(overview)label.size=label.label.length>9?14:16;
   const item={id:s.id,s,x:p.x,y:p.y,x1:p.x-80,y1:p.y-28,x2:p.x+135,y2:p.y+30,color:c,label:label.label,size:label.size,mono};
   sNodes.push(item);sNodeMap.set(s.id,item);
  }
@@ -999,7 +1036,14 @@ function renderGraph(refit=true,options={}){
    const key=`${p.id}>${s.id}|${p.type}`;
    const edgeObj={key,from:p.id,to:s.id,type:p.type,isSec,d:null,a,b,x1:Math.min(a.x,b.x)-90,y1:Math.min(a.y,b.y)-40,x2:Math.max(a.x,b.x)+90,y2:Math.max(a.y,b.y)+40,color:ec,parent:p,title:null};
    sEdges.push(edgeObj);
-   if(p.via?.length&&layoutMode!=='chrono')bridgeHtml+=`<text class="bridge-label" data-branch="${esc(p.id)}" data-expand-all="true" data-influence="${p.type==='influence'}" role="button" tabindex="0" aria-label="${esc(t(`展开 ${byId[p.id].name} 的中间分支`))}" x="${(a.x+b.x)/2}" y="${(a.y+b.y)/2-8}" text-anchor="middle">${esc(t(`经 ${p.via.length} 个中间节点`))}</text>`;
+   if(overview){
+    const link=overviewLink(a,b,!!overview.group);
+    edgeObj.d=link.d;
+    if(p.via?.length){
+     const label=`${byId[p.id].name} → ${s.name} · ${t('中间版本')} (${p.via.length})`;
+     edgeObj.marker=`<g class="bridge-label overview-bridge" data-path-index="${sEdges.length-1}" role="button" aria-haspopup="dialog" tabindex="0" aria-label="${esc(label)}" transform="translate(${link.x} ${link.y})"><title>${esc(label)}</title><circle r="16" fill="transparent"/><circle class="via-disc" r="10"/><path d="M-4 0h.1M0 0h.1M4 0h.1"/></g>`;
+    }
+   }else if(p.via?.length&&layoutMode!=='chrono')bridgeHtml+=`<text class="bridge-label" data-branch="${esc(p.id)}" data-expand-all="true" data-influence="${p.type==='influence'}" role="button" tabindex="0" aria-label="${esc(t(`展开 ${byId[p.id].name} 的中间分支`))}" x="${(a.x+b.x)/2}" y="${(a.y+b.y)/2-8}" text-anchor="middle">${esc(t(`经 ${p.via.length} 个中间节点`))}</text>`;
   }
  }
  if(layoutMode==='chrono'&&chronoMeta){
@@ -1040,7 +1084,7 @@ function renderGraph(refit=true,options={}){
    html+=`<line class="chrono-event-drop" data-event-drop="${esc(e.id)}" x1="${ep.x}" y1="${ep.y+28}" x2="${ep.x}" y2="${bgTop+bgHeight}"/>`;
   }
   html+='</g>';
- }else if(graphIsOverview){html+=`<text class="era-text" x="40" y="680">EARLY COMPUTING</text><text class="era-text" x="450" y="680">IDEAS BRANCH OUT</text><text class="era-text" x="860" y="680">OUR DIGITAL WORLD</text>`}
+ }
 
  html+=`<g class="edges${layoutMode==='chrono'?' chrono-edges':''}">${isVirtual?'':sEdges.map(edgeMarkup).join('')}${bridgeHtml}</g>`;
  if(layoutMode==='chrono'&&chronoMeta){
@@ -1052,7 +1096,7 @@ function renderGraph(refit=true,options={}){
     return `<g class="chrono-event-node" data-event="${esc(e.id)}" role="button" tabindex="0" aria-label="${esc(t(`${e.year} 年，${e.title}，查看事件`))}" transform="translate(${ep.x},${ep.y})"><rect class="chrono-event-rect" width="${ep.width}" height="28" rx="7"/><path class="chrono-event-diamond" d="M11,10 l4,4 -4,4 -4,-4 Z"/><text class="chrono-event-title" x="21" y="18">${esc(clipEv(e.title))}</text></g>`;
    }).join('')+'</g>';
   }
- }else if(showEvents&&graphIsOverview){const annotations=[{x:400,y:365,year:1983},{x:715,y:365,year:1991},{x:890,y:568,year:1998}];for(const p of annotations){const e=events.find(e=>e.year===p.year);if(e&&e.year<=year)html+=`<g class="graph-event" data-event="${esc(e.id)}" role="button" tabindex="0" aria-label="${esc(e.title)}"><path d="M${p.x},${p.y-5} l5,5 -5,5 -5,-5 Z"/><text x="${p.x+12}" y="${p.y+4}">${p.year} · ${esc(t(p.year===1983?'GNU 项目宣布':p.year===1991?'Linux 诞生':'开源成为一种运动'))}</text></g>`}}
+ }
  if(branchRoot&&list.length&&layoutMode!=='chrono'){const ranks=[...new Set(graphRanks.values())].sort((a,b)=>a-b);for(const rank of ranks)html+=`<text class="generation-label" x="${115+rank*240}" y="32" text-anchor="middle">${esc(t(rank===0?'起点 / 来源':`分支层级 ${rank}`))}</text>`;}
  html+=`<g class="nodes-layer">${isVirtual?'':sNodes.map(nodeMarkup).join('')}</g>`;
 
@@ -1083,7 +1127,8 @@ function renderGraph(refit=true,options={}){
  else if(options.highlightNew&&!isVirtual){if(!reduceMotion()&&isMapView()){for(const [id,cluster]of mountedNodes){if(!oldPositions[id]){const inner=cluster.querySelector('.node');if(inner){inner.style.transformOrigin='74px 24px';inner.animate([{opacity:0,transform:'scale(.9)'},{opacity:1,transform:'scale(1)'}],{duration:300,easing:motionEase});}else cluster.animate([{opacity:0},{opacity:1}],{duration:240,easing:'ease-out'});}}}}
  else if(!options.silent&&!reduceMotion()&&!isVirtual&&isMapView())graphContent.animate([{opacity:.15},{opacity:1}],{duration:240,easing:'ease-out'});
 
- $('#visible-count').textContent=`${list.length} NODES`;$('#map-title').textContent=branchRoot?`${byId[branchRoot].name} 的分支`:activeFamily==='all'?(layoutMode==='chrono'?'操作系统谱系时间轴':'操作系统的生命之树'):families[activeFamily].name;const captionWrap=$('.map-caption');if(captionWrap)captionWrap.hidden=list.length>0;if(!list.length)$('#map-caption').textContent=t('没有符合当前筛选的系统');const famTotal=activeFamily==='all'?0:(familyCounts[activeFamily]||0);const famHasHidden=activeFamily!=='all'&&((layoutMode==='chrono'&&famTotal>34)||(linuxPanorama&&activeFamily==='linux'&&famTotal>120)||allExpanded);$('#expand-map').textContent=allExpanded?'返回主干视图':'展开全部系统';$('#expand-map').hidden=!!branchRoot||(activeFamily==='all'&&statusFilter!=='all')||(activeFamily!=='all'&&!famHasHidden);$('#show-events').closest('.switch-label').hidden=!(graphIsOverview||layoutMode==='chrono');$('#branch-context').hidden=!branchRoot;if(branchRoot){$('#branch-heading').textContent=byId[branchRoot].name;$('#branch-summary').textContent=`${branchSelection.total} 个可追踪后继 · 当前显示 ${Math.max(0,list.length-branchSelection.ancestors.size-(list.length?1:0))} 个 · 来源节点以淡色标示`;}
+ $('#visible-count').textContent=overview?`${list.length} / ${systems.length.toLocaleString('en-US')}`:`${list.length} NODES`;
+ $('#map-title').textContent=overview?t('精选谱系'):branchRoot?`${byId[branchRoot].name} 的分支`:activeFamily==='all'?(layoutMode==='chrono'?'操作系统谱系时间轴':'操作系统的生命之树'):families[activeFamily].name;const captionWrap=$('.map-caption');if(captionWrap)captionWrap.hidden=list.length>0;if(!list.length)$('#map-caption').textContent=t('没有符合当前筛选的系统');const famTotal=activeFamily==='all'?0:(familyCounts[activeFamily]||0);const famHasHidden=activeFamily!=='all'&&((layoutMode==='chrono'&&famTotal>34)||(linuxPanorama&&activeFamily==='linux'&&famTotal>120)||allExpanded);$('#expand-map').textContent=allExpanded?'返回主干视图':'展开全部系统';$('#expand-map').hidden=!!branchRoot||(activeFamily==='all'&&statusFilter!=='all')||(activeFamily!=='all'&&!famHasHidden);$('#show-events').closest('.switch-label').hidden=layoutMode!=='chrono';$('#branch-context').hidden=!branchRoot;if(branchRoot){$('#branch-heading').textContent=byId[branchRoot].name;$('#branch-summary').textContent=`${branchSelection.total} 个可追踪后继 · 当前显示 ${Math.max(0,list.length-branchSelection.ancestors.size-(list.length?1:0))} 个 · 来源节点以淡色标示`;}
  renderMinimap();syncLayoutModeUI();renderChronoRuler();emitGraphTelemetry();
  if(refit)requestAnimationFrame(()=>fitGraph());
  else if(isVirtual)syncVirtualViewport(true);
@@ -1115,6 +1160,7 @@ function clampCam(c){
 }
 function transform(){
  systemPreview?.hide();clampCam(cam);
+ if(overview?.group)vp.classList.toggle('fits-group',graphH*cam.s<=graphSize.height-87&&graphW*cam.s<=graphSize.width);
  worldEl.setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.s})`);
  const lod=cam.s>=.6?'full':cam.s>=.36?'mid':'far';
  if(lod!==lastLodMode&&graphSvgEl){graphSvgEl.setAttribute('data-lod',lod);lastLodMode=lod;}
@@ -1129,7 +1175,29 @@ function transform(){
 }
 function animateCam(){clampCam(targetCam);if(frame)return;if(reduceMotion()){cam={...targetCam};transform();return;}let previous=performance.now();const tick=now=>{const dt=Math.min(40,Math.max(1,now-previous));previous=now;const blend=1-Math.exp(-dt/78);let delta=0;for(const k of ['x','y','s']){const d=targetCam[k]-cam[k];cam[k]+=d*blend;delta+=Math.abs(d)*(k==='s'?100:1);}transform();if(delta>.09&&isMapView())frame=requestAnimationFrame(tick);else{cam={...targetCam};transform();frame=null;}};frame=requestAnimationFrame(tick);}
 
-function fitGraph(showWhole=false){if(!isMapView())return;if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();if(!r.width)return;graphSize={width:r.width,height:r.height};if(layoutMode==='chrono'&&chronoMeta){const topOffset=44,b=chronoBounds();const fitW=r.width/b.width,fitH=(r.height-topOffset-16)/Math.max(1,graphH-42);if(!showWhole){const s=Math.max(minGraphScale(),Math.max(.76,Math.min(Math.max(fitW,fitH),.94)));const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};const anchorId=branchRoot||defaults[activeFamily]||'unix';const anchor=positions[anchorId]||Object.values(positions)[0]||{x:160,y:160};const targetX=branchRoot?120:Math.min(r.width*.18,190);targetCam=clampCam({s,x:targetX-(anchor.x-74)*s,y:(r.height+topOffset)/2-anchor.y*s});}else{const s=Math.max(minGraphScale(),Math.min(fitW,fitH,1.02));const fitsX=b.width*s<=r.width;targetCam=clampCam({s,x:fitsX?(r.width-(b.left+b.right)*s)/2:-b.left*s,y:topOffset-42*s});}animateCam();return;}const detailed=!graphIsOverview;let s=Math.min((r.width-45)/graphW,(r.height-75)/graphH,1.1);if(detailed&&!showWhole){s=Math.max(.78,Math.min(s,1));const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};const anchor=positions[branchRoot||defaults[activeFamily]]||Object.values(positions)[0]||{x:115,y:90};targetCam={s,x:branchRoot&&r.width>700?35:Math.min(r.width*.28,200)-anchor.x*s,y:(r.width<600?170:r.height/2)-anchor.y*s};}else if(showWhole&&graphH>graphW*4){const fitW=Math.max(.18,Math.min((r.width-64)/graphW,.68));const anchor=positions[branchRoot]||Object.values(positions)[0]||{x:115,y:90};targetCam={s:fitW,x:(r.width-graphW*fitW)/2,y:Math.min(48,r.height/2-anchor.y*fitW)};}else{if(!showWhole&&r.width<900)s=Math.max(s,.88);targetCam={s,x:!showWhole&&r.width<900?20:(r.width-graphW*s)/2,y:!showWhole&&r.width<900?35:(r.height-graphH*s)/2+5};}animateCam()}
+function fitGraph(showWhole=false){if(!isMapView())return;if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();if(!r.width)return;graphSize={width:r.width,height:r.height};if(layoutMode==='chrono'&&chronoMeta){const topOffset=44,b=chronoBounds();const fitW=r.width/b.width,fitH=(r.height-topOffset-16)/Math.max(1,graphH-42);if(!showWhole){const s=Math.max(minGraphScale(),Math.max(.76,Math.min(Math.max(fitW,fitH),.94)));const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};const anchorId=branchRoot||defaults[activeFamily]||'unix';const anchor=positions[anchorId]||Object.values(positions)[0]||{x:160,y:160};const targetX=branchRoot?120:Math.min(r.width*.18,190);targetCam=clampCam({s,x:targetX-(anchor.x-74)*s,y:(r.height+topOffset)/2-anchor.y*s});}else{const s=Math.max(minGraphScale(),Math.min(fitW,fitH,1.02));const fitsX=b.width*s<=r.width;targetCam=clampCam({s,x:fitsX?(r.width-(b.left+b.right)*s)/2:-b.left*s,y:topOffset-42*s});}animateCam();return;}
+ if(overview){
+  // Leave a separate bottom row for the selection and zoom controls.
+  const pad=overview.group?24:52;
+  const s=Math.max(.12,Math.min((r.width-pad)/graphW,(r.height-88)/graphH,overview.group?1.12:1.32));
+  const fit={s,x:(r.width-graphW*s)/2,y:(r.height-graphH*s)/2-22};
+  if(showWhole){targetCam=fit;animateCam();}
+  else{stopGraphMotion();cam=fit;targetCam={...cam};transform();}
+  return;
+ }
+ let s=Math.min((r.width-45)/graphW,(r.height-75)/graphH,1.1);
+ if(!showWhole){
+  s=Math.max(.78,Math.min(s,1));
+  const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};
+  const anchor=positions[branchRoot||defaults[activeFamily]]||Object.values(positions)[0]||{x:115,y:90};
+  targetCam={s,x:branchRoot&&r.width>700?35:Math.min(r.width*.28,200)-anchor.x*s,y:(r.width<600?170:r.height/2)-anchor.y*s};
+ }else if(graphH>graphW*4){
+  const fitW=Math.max(.18,Math.min((r.width-64)/graphW,.68));
+  const anchor=positions[branchRoot]||Object.values(positions)[0]||{x:115,y:90};
+  targetCam={s:fitW,x:(r.width-graphW*fitW)/2,y:Math.min(48,r.height/2-anchor.y*fitW)};
+ }else targetCam={s,x:(r.width-graphW*s)/2,y:(r.height-graphH*s)/2+5};
+ animateCam();
+}
 function zoom(factor,px,py){if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();px??=r.width/2;py??=r.height/2;const s=Math.max(minGraphScale(),Math.min(2.8,targetCam.s*factor)),ratio=s/targetCam.s;targetCam=clampCam({s,x:px-(px-targetCam.x)*ratio,y:py-(py-targetCam.y)*ratio});animateCam()}
 function setFamily(id){pinnedNodeId=null;resetDisclosure();branchRoot=null;allExpanded=false;activeFamily=id;history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
 function sourceHTML(items){return `<ul class="source-list">${(items||[]).map(x=>`<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a></li>`).join('')}</ul>`}
@@ -1269,6 +1337,45 @@ $('#detail-close').onclick=()=>closeDetail();$('#drawer-backdrop').onclick=()=>c
 $('#expand-map').onclick=()=>{pinnedNodeId=null;resetDisclosure();allExpanded=!allExpanded;renderGraph()};$('#show-events').onchange=e=>{showEvents=e.target.checked;renderGraph(false)};
 $('#zoom-in').onclick=()=>zoom(1.25);$('#zoom-out').onclick=()=>zoom(.8);$('#fit').onclick=()=>fitGraph(true);
 const vp=$('#graph-viewport');
+$('#overview-options').onclick=({currentTarget:button})=>{
+ button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+};
+$('#overview-groups').addEventListener('click',e=>{
+ const group=e.target.closest('[data-group]')?.dataset.group;
+ if(!group||group===overviewGroup)return;
+ $('#overview-options').setAttribute('aria-expanded','false');
+ overviewGroup=group;pinnedNodeId=null;renderGraph();
+});
+$('#overview-detail').onclick=()=>openSystem(pinnedNodeId);
+$('#overview-branch').onclick=()=>{
+ branchDepth=1;$('#branch-depth').value='1';
+ openBranch(pinnedNodeId);
+};
+$('#overview-clear').onclick=()=>setPinnedNode(null);
+function showPath(index){
+ const edge=scene.edges[index];
+ if(!overview||!edge?.parent.via?.length)return;
+ systemPreview?.hide();
+ const ids=[edge.from,...edge.parent.via,edge.to];
+ $('#path-title').textContent=`${byId[edge.from].name} → ${byId[edge.to].name}`;
+ $('#path-systems').innerHTML=ids.map(id=>{
+  const s=byId[id];
+  return `<li><button type="button" data-system="${esc(id)}"><span aria-hidden="true">${logoHTML(s)}</span><strong>${esc(s.name)}</strong><span>${s.year}</span></button></li>`;
+ }).join('');
+ $('#path-dialog').showModal();
+}
+$('#path-systems').addEventListener('click',e=>{
+ if(e.target.closest('[data-system]'))$('#path-dialog').close();
+});
+graphSvgEl.addEventListener('click',e=>{
+ const marker=e.target.closest('[data-path-index]');
+ if(marker)showPath(marker.dataset.pathIndex);
+});
+graphSvgEl.addEventListener('keydown',e=>{
+ if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-path-index]')){
+  e.preventDefault();showPath(e.target.dataset.pathIndex);
+ }
+});
 fullscreenController=createAtlasFullscreen({getView:()=>view,onChange:()=>{viewAnimation?.cancel();systemPreview?.hide();stopGraphMotion();requestAnimationFrame(()=>{if(isMapView())fitGraph();});}});
 function queueGraphTransform(){if(graphPanFrame)return;graphPanFrame=requestAnimationFrame(()=>{graphPanFrame=null;transform();});}
 function clearGraphClickSuppression(){clearTimeout(suppressGraphClickTimer);suppressGraphClickTimer=null;suppressGraphClick=false;}
@@ -1385,7 +1492,13 @@ vp.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowD
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#detail').classList.contains('open'))closeDetail();else if(pinnedNodeId&&!document.querySelector('dialog[open]'))setPinnedNode(null);}if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')&&!$('#detail').classList.contains('open')){e.preventDefault();openSearch()}if(e.key==='Tab'&&$('#detail').classList.contains('open')){const focusables=[...$('#detail').querySelectorAll('button,a[href],input')].filter(x=>!x.hidden);const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 document.addEventListener('click',async e=>{if(e.target.id==='copy-link'){try{await navigator.clipboard.writeText(location.href);toast('链接已复制')}catch{toast('复制不可用，可从浏览器地址栏复制当前链接')}}});
 for(const dialog of $$('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
-window.addEventListener('popstate',route);window.addEventListener('resize',()=>{updateNav();clearTimeout(window.resizeTimer);window.resizeTimer=setTimeout(fitGraph,160)});new ResizeObserver(entries=>{const r=entries[0].contentRect;if(r.width&&r.height){graphSize={width:r.width,height:r.height};if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);$('#world').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.s})`);}if(scene.virtual)syncVirtualViewport(true);renderChronoRuler();}}).observe(vp);new ResizeObserver(updateNav).observe($('.main-nav'));requestAnimationFrame(updateNav);
+window.addEventListener('popstate',route);window.addEventListener('resize',()=>{updateNav();clearTimeout(window.resizeTimer);window.resizeTimer=setTimeout(fitGraph,160)});new ResizeObserver(entries=>{const r=entries[0].contentRect;if(r.width&&r.height){graphSize={width:r.width,height:r.height};
+ if(overview&&isMapView()){
+  if(!!overview.group!==compactOverview(r.width))renderGraph(true,{silent:true});
+  else fitGraph();
+  return;
+ }
+ if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);$('#world').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.s})`);}if(scene.virtual)syncVirtualViewport(true);renderChronoRuler();}}).observe(vp);new ResizeObserver(updateNav).observe($('.main-nav'));requestAnimationFrame(updateNav);
 document.addEventListener('atlas:themechange',()=>{if(canvasLodActive)drawLodCanvas();renderMinimap();});
 $('#sidebar-toggle')?.addEventListener('click',toggleSidebar);
 const branchSearchInput=$('#branch-search'),branchResultsEl=$('#branch-results');
