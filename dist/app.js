@@ -32,9 +32,9 @@ const rulerCache={key:'',scale:-1,ticksLayer:null,bands:[]};
 let cam={x:0,y:0,s:1},targetCam={...cam},positions={},graphW=1180,graphH=720,frame=null,drag=null,moved=false;
 const SVG_NS='http://www.w3.org/2000/svg';
 const VIRTUAL_THRESHOLD=100,CANVAS_LOD_VISIBLE_LIMIT=210;
-let scene={virtual:false,nodes:[],nodeMap:new Map(),edges:[],lifespans:[],inEdges:null,outEdges:null,activeCount:0,inactiveCount:0};
+let scene={virtual:false,nodes:[],nodeMap:new Map(),edges:[],lifespans:[],inEdges:null,outEdges:null};
 let nodesLayerEl=null,lifespansLayerEl=null,mountedNodes=new Map(),mountedEdges=new Map(),mountedLifespans=new Map();
-let tracedNodeIds=new Set(),tracedEdgeKeys=new Set(),traceActive=false,canvasLodActive=false,mountedBounds=null,lastLodMode='',lastCamEventTime=0;
+let tracedNodeIds=new Set(),tracedEdgeKeys=new Set(),traceActive=false,canvasLodActive=false,mountedBounds=null,lastLodMode='';
 // Preserve the timeline's broader selection independently of the landing tree.
 const timelineIds=new Set(['ctss','multics','unix','bsd','freebsd','openbsd','gnu','minix','linux','debian','ubuntu','arch','android','nextstep','darwin','macos','ios','cpm','msdos','windows95','windowsnt','windows11','os360','vms','openvms','qnx','freertos','beos','haiku']);
 let overview=null, overviewGroup='apple';
@@ -115,11 +115,11 @@ function setView(next,{renderMap=true}={}){
  if(next==='directory'){
   renderDirectory();
   if(pinnedNodeId)setPinnedNode(null);
-  else emitGraphTelemetry();
+  else syncOverviewActions();
  }
  else if(!renderMap)graphDatasetDirty=false; // The caller is about to render its chosen branch or system.
  else if(modeChanged||graphDatasetDirty){graphDatasetDirty=false;renderGraph(true);}
- else{requestAnimationFrame(()=>{const r=$('#graph-viewport').getBoundingClientRect();graphSize={width:r.width,height:r.height};transform();});emitGraphTelemetry();}
+ else{requestAnimationFrame(()=>{const r=$('#graph-viewport').getBoundingClientRect();graphSize={width:r.width,height:r.height};transform();});syncOverviewActions();}
  updateNav();
  viewAnimation=document.documentElement.dataset.atlasFullscreen?null:enterSurface($(nowMap?'#tree-view':'#directory-view'),next==='directory'?240:320,next==='directory'?0:8);
 }
@@ -489,7 +489,7 @@ function renderMinimap(){
   ctx.clearRect(0,0,cssW,cssH);
   const scale=minimapScale;
   const ox=(cssW-graphW*scale)/2,oy=(cssH-graphH*scale)/2;
-  const light=document.documentElement.getAttribute('data-theme')==='light'&&document.documentElement.getAttribute('data-eva')!=='true';
+  const light=document.documentElement.getAttribute('data-theme')==='light';
   const rw=Math.max(2,100*scale),rh=Math.max(1.5,20*scale);
   for(const n of scene.nodes){
    ctx.globalAlpha=n.id===branchRoot?1:(light?.62:.55);
@@ -654,26 +654,6 @@ function syncOverviewActions(){
   $('#overview-branch').hidden=!hasBranches(pinnedNodeId);
  }
 }
-function emitGraphTelemetry(){
- syncOverviewActions();
- const selId=pinnedNodeId||selected;
- const selNode=selId&&byId[selId]?byId[selId]:null;
- document.dispatchEvent(new CustomEvent('atlas:graphchange',{detail:{
-  total:systems.length,
-  edges:totalEdgeCount,
-  visible:scene.nodes.length,
-  activeCount:scene.activeCount,
-  inactiveCount:scene.inactiveCount,
-  view,
-  layoutMode,
-  activeFamily,
-  branchRoot,
-  branchName:branchRoot&&byId[branchRoot]?byId[branchRoot].name:'',
-  selectedId:selId||null,
-  selectedName:selNode?selNode.name:'',
-  linuxPanorama
- }}));
-}
 function nodeLogo(s){
  const l=logos[s.id];
  return `<rect x="6" y="7" width="32" height="34" rx="8" fill="transparent"/>${l?`${l.needsLightPlate?'<rect class="node-logo-plate" x="9" y="11" width="26" height="26" rx="6"/>':''}<image class="node-logo" href="${esc(l.file)}" x="12" y="14" width="20" height="20" />`:`<rect class="node-monogram-ring" x="9" y="11" width="26" height="26" rx="7"/><text x="22" y="28" text-anchor="middle" class="node-initial">${esc(monogram(s))}</text>`}`;
@@ -814,7 +794,7 @@ function setPinnedNode(id){
  $$('.node.selected').forEach(n=>{if(n.dataset.system!==selected&&n.dataset.system!==branchRoot)n.classList.remove('selected');});
  if(pinnedNodeId)applyNodeTrace(pinnedNodeId,{fullLineage:true,markSelected:true});
  else clearGraphTrace();
- emitGraphTelemetry();
+ syncOverviewActions();
 }
 // Keep a world-space margin around the viewport. Camera frames inside it only inspect nearby items.
 // Filtering in scene order preserves SVG stacking, Canvas overpainting and topmost hit testing.
@@ -878,11 +858,10 @@ function drawLodCanvas(force=true){
  ctx.translate(cam.x+pad,cam.y+pad);
  ctx.scale(cam.s,cam.s);
  const vx1=(-cam.x-pad-180)/cam.s,vy1=(-cam.y-pad-180)/cam.s,vx2=(W-cam.x+pad+180)/cam.s,vy2=(H-cam.y+pad+180)/cam.s;
- const isLight=document.documentElement.getAttribute('data-theme')==='light'&&document.documentElement.getAttribute('data-eva')!=='true';
- const isEva=document.documentElement.getAttribute('data-eva')==='true';
- const cardFill=isLight?'#ffffff':isEva?'#0d0708':'#171a21';
- const selFill=isLight?'#eaf4f0':isEva?'#24110a':'#152c26';
- const labelFill=isLight?'#181a1f':isEva?'#f4e8dc':'#f1f3f6';
+ const isLight=document.documentElement.getAttribute('data-theme')==='light';
+ const cardFill=isLight?'#ffffff':'#171a21';
+ const selFill=isLight?'#eaf4f0':'#152c26';
+ const labelFill=isLight?'#181a1f':'#f1f3f6';
  const accentColor=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#f08724';
  const invS=1/Math.max(cam.s,0.08);
  // Draw edges cleanly in one fast pass (untraced first, traced on top).
@@ -1114,10 +1093,8 @@ function renderGraph(refit=true,options={}){
  // Build pure-JS scene index once for fast lineage tracing, viewport culling, and Canvas Far-LOD.
  const isVirtual=list.length>VIRTUAL_THRESHOLD;
  const sNodes=[],sNodeMap=new Map(),sEdges=[],sLifespans=[];
- let activeCount=0,inactiveCount=0;
  for(const s of list){
   const p=positions[s.id];if(!p)continue;
-  if(s.activity==='active')activeCount++;else if(s.activity==='inactive')inactiveCount++;
   const c=families[s.family]?.color||'#aaa';
   const item={id:s.id,s,x:p.x,y:p.y,x1:p.x-80,y1:p.y-28,x2:p.x+135,y2:p.y+30,color:c,caption:null};
   sNodes.push(item);sNodeMap.set(s.id,item);
@@ -1151,7 +1128,7 @@ function renderGraph(refit=true,options={}){
    sLifespans.push({id:s.id,x1,x2,y:p.y+19,color:families[s.family]?.color||'#aaa'});
   }
  }
- scene={virtual:isVirtual,nodes:sNodes,nodeMap:sNodeMap,edges:sEdges,lifespans:sLifespans,inEdges:null,outEdges:null,activeCount,inactiveCount};
+ scene={virtual:isVirtual,nodes:sNodes,nodeMap:sNodeMap,edges:sEdges,lifespans:sLifespans,inEdges:null,outEdges:null};
  clearTimeout(canvasSettleTimer);
  canvasLodActive=false;suspendedSvg=false;zoomPreview=false;lastViewportScale=null;
  mountedBounds=null;viewportCandidates=null;canvasPaint=null;fullTraceId=null;
@@ -1235,7 +1212,7 @@ function renderGraph(refit=true,options={}){
 
  $('#visible-count').textContent=overview?`${list.length} / ${systems.length.toLocaleString('en-US')}`:`${list.length} NODES`;
  $('#map-title').textContent=overview?t('精选谱系'):branchRoot?`${byId[branchRoot].name} 的分支`:activeFamily==='all'?(layoutMode==='chrono'?'操作系统谱系时间轴':'操作系统的生命之树'):families[activeFamily].name;const captionWrap=$('.map-caption');if(captionWrap)captionWrap.hidden=list.length>0;if(!list.length)$('#map-caption').textContent=t('没有符合当前筛选的系统');const famTotal=activeFamily==='all'?0:(familyCounts[activeFamily]||0);const famHasHidden=activeFamily!=='all'&&((layoutMode==='chrono'&&famTotal>34)||(linuxPanorama&&activeFamily==='linux'&&famTotal>120)||allExpanded);$('#expand-map').textContent=allExpanded?'返回主干视图':'展开全部系统';$('#expand-map').hidden=!!branchRoot||(activeFamily==='all'&&statusFilter!=='all')||(activeFamily!=='all'&&!famHasHidden);$('#show-events').closest('.switch-label').hidden=layoutMode!=='chrono';$('#branch-context').hidden=!branchRoot;if(branchRoot){$('#branch-heading').textContent=byId[branchRoot].name;$('#branch-summary').textContent=`${branchSelection.total} 个可追踪后继 · 当前显示 ${Math.max(0,list.length-branchSelection.ancestors.size-(list.length?1:0))} 个 · 来源节点以淡色标示`;}
- renderMinimap();syncLayoutModeUI();renderChronoRuler();emitGraphTelemetry();
+ renderMinimap();syncLayoutModeUI();renderChronoRuler();syncOverviewActions();
  if(refit)requestAnimationFrame(()=>fitGraph(false,true));
  else if(isVirtual&&!anchored)syncVirtualViewport(true);
 }
@@ -1291,11 +1268,6 @@ function transform(){
  }
  if(scene.virtual)syncVirtualViewport(false);
  updateMinimap();if(chronoMeta)renderChronoRuler();
- const now=performance.now();
- if(now-lastCamEventTime>=80){
-  lastCamEventTime=now;
-  document.dispatchEvent(new CustomEvent('atlas:camchange',{detail:{x:cam.x,y:cam.y,s:cam.s}}));
- }
 }
 function animateCam(){
  clampCam(targetCam);
@@ -1352,7 +1324,7 @@ function zoom(factor,px=graphSize.width/2,py=graphSize.height/2){
 function setFamily(id){pinnedNodeId=null;resetDisclosure();branchRoot=null;allExpanded=false;activeFamily=id;history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
 function sourceHTML(items){return `<ul class="source-list">${(items||[]).map(x=>`<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a></li>`).join('')}</ul>`}
 function showDrawer(){systemPreview?.hide();closeBranchSearch(true);const detail=$('#detail'),backdrop=$('#drawer-backdrop');const opening=!detail.classList.contains('open');stopGraphMotion();clearTimeout(backdropTimer);backdropAnimation?.cancel();detail.inert=false;backdrop.style.pointerEvents='';backdrop.hidden=false;detail.classList.add('open');document.body.style.overflow='hidden';$('main').inert=true;$('.topbar').inert=true;detail.scrollTop=0;if(opening&&!reduceMotion())backdropAnimation=backdrop.animate([{opacity:0},{opacity:1}],{duration:260,easing:motionEase});enterSurface($('#detail-content'),opening?380:240);$('#detail-close').focus({preventScroll:true});}
-function closeDetail(clearHash=true){const detail=$('#detail'),backdrop=$('#drawer-backdrop'),wasOpen=detail.classList.contains('open');detail.classList.remove('open');detail.inert=true;backdrop.style.pointerEvents='none';clearTimeout(backdropTimer);backdropAnimation?.cancel();if(wasOpen&&!reduceMotion()){backdropAnimation=backdrop.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out',fill:'forwards'});backdropTimer=setTimeout(()=>{if(!detail.classList.contains('open'))backdrop.hidden=true;},270);}else backdrop.hidden=true;document.body.style.overflow='';$('main').inert=false;$('.topbar').inert=false;selected=null;if(clearHash)history.replaceState(null,'',branchRoot?`#branch/${branchRoot}/${branchDepth}`:location.pathname+location.search);if(wasOpen&&lastFocus?.isConnected)lastFocus.focus({preventScroll:true});$$('.node.selected').forEach(n=>n.classList.remove('selected'));if(pinnedNodeId&&scene.nodeMap.has(pinnedNodeId))applyNodeTrace(pinnedNodeId,{fullLineage:true,markSelected:true});emitGraphTelemetry();}
+function closeDetail(clearHash=true){const detail=$('#detail'),backdrop=$('#drawer-backdrop'),wasOpen=detail.classList.contains('open');detail.classList.remove('open');detail.inert=true;backdrop.style.pointerEvents='none';clearTimeout(backdropTimer);backdropAnimation?.cancel();if(wasOpen&&!reduceMotion()){backdropAnimation=backdrop.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out',fill:'forwards'});backdropTimer=setTimeout(()=>{if(!detail.classList.contains('open'))backdrop.hidden=true;},270);}else backdrop.hidden=true;document.body.style.overflow='';$('main').inert=false;$('.topbar').inert=false;selected=null;if(clearHash)history.replaceState(null,'',branchRoot?`#branch/${branchRoot}/${branchDepth}`:location.pathname+location.search);if(wasOpen&&lastFocus?.isConnected)lastFocus.focus({preventScroll:true});$$('.node.selected').forEach(n=>n.classList.remove('selected'));if(pinnedNodeId&&scene.nodeMap.has(pinnedNodeId))applyNodeTrace(pinnedNodeId,{fullLineage:true,markSelected:true});syncOverviewActions();}
 
 function openSystem(id,push=true){
  const s=byId[id];if(!s)return;if(!$('#detail').classList.contains('open'))lastFocus=document.activeElement;selected=id;
@@ -1466,7 +1438,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button,[data-sys
 $('#graph').addEventListener('keydown',e=>{if(e.key==='F2')stopGraphMotion();if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-system],[data-event],[data-branch],[data-disclosure]')){e.preventDefault();if(e.target.dataset.disclosure)discloseNode(e.target.dataset.disclosure,e.target.dataset.disclosureAction);else if(e.target.dataset.branch)activateBranch(e.target);else if(e.target.dataset.system)setPinnedNode(e.target.dataset.system);else openEvent(e.target.dataset.event)}});
 let pendingSearchItem=null;
 function selectSearchResult(item){if(!item)return;const sys=item.dataset.searchSystem,ev=item.dataset.searchEvent;$('#search-dialog').close();if(sys)openSystem(sys);else if(ev)openEvent(ev);}
-$('#search-open')?.addEventListener('click',openSearch);$$('[data-fullscreen-search]').forEach(button=>button.addEventListener('click',openSearch));$('#search-close').onclick=()=>$('#search-dialog').close();
+$$('[data-fullscreen-search]').forEach(button=>button.addEventListener('click',openSearch));$('#search-close').onclick=()=>$('#search-dialog').close();
 $('#global-search').oninput=()=>{pendingSearchItem=null;globalInput.schedule();};
 $('#search-dialog').addEventListener('close',()=>{pendingSearchItem=null;globalInput.cancel();});
 $('#search-dialog').addEventListener('keydown',e=>{

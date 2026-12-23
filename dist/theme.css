@@ -79,18 +79,8 @@ html[data-theme="light"] {
   font-weight: 600;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
-.theme-switcher button[data-theme-choice="eva"]:hover {
-  color: #f08724;
-}
-.theme-switcher button[data-theme-choice="eva"] svg {
-  width: 12px;
-  height: 12px;
-}
 html[data-theme="light"] .theme-switcher button[aria-checked="true"] {
   box-shadow: 0 1px 3px rgba(24, 26, 31, 0.08);
-}
-html[data-theme="light"] .theme-switcher button[data-theme-choice="eva"]:hover {
-  color: #b85609;
 }
 
 /* Pale family colors remain accents; body text uses a high-contrast green-gray. */
@@ -232,7 +222,7 @@ html[data-theme="light"] #toast { color: #fff; background: #1f6e58; box-shadow: 
 
 @media (max-width: 1100px) {
   .theme-switcher button { padding: 0 8px; }
-  .theme-switcher button:not([data-theme-choice="eva"]) .theme-choice-label { display: none; }
+  .theme-switcher button .theme-choice-label { display: none; }
   .topbar-actions { gap: 8px; }
 }
 @media (max-width: 1000px) {

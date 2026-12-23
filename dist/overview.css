@@ -28,7 +28,6 @@ html[data-theme] .is-overview .atlas-totals { display: none; }
 .is-overview .sidebar-bottom { padding-top: 12px; }
 html[data-theme] .is-overview .connection-key { gap: 9px; padding: 10px 10px 6px; }
 .via-key b { text-align: center; width: 22px; letter-spacing: 1.4px; }
-.is-overview #eva-hud-telemetry { display: none; }
 /* Let the graph use the space left by the actual toolbar rows. */
 html:not([data-atlas-fullscreen]) .is-overview .map-main {
   min-height: min(1060px, calc(100dvh - 134px));
@@ -38,8 +37,8 @@ html:not([data-atlas-fullscreen]) .is-overview .graph-viewport {
   height: auto;
 }
 @media (min-width:761px) and (max-height:790px) {
-  html[data-theme]:not([data-eva]) .is-overview .family-sidebar { padding: 16px 10px 12px; }
-  html[data-theme]:not([data-eva]) .is-overview .family-button[data-family] { min-height: 35px; padding-block: 5px; }
+  html[data-theme] .is-overview .family-sidebar { padding: 16px 10px 12px; }
+  html[data-theme] .is-overview .family-button[data-family] { min-height: 35px; padding-block: 5px; }
   .is-overview .section-label { margin-bottom: 10px; }
 }
 
@@ -56,7 +55,7 @@ html[data-theme] .is-overview .overview-bridge { stroke: none; outline: none; }
 .is-overview .node-logo { transform: translate(-3px,-3px) scale(1.14); }
 html[data-theme] .is-overview .node-year { fill: var(--p-secondary); font: 12.5px var(--sans); letter-spacing: .35px; }
 html[data-theme] .is-overview .node-bg { stroke-opacity: .53; }
-html:not([data-eva]) .is-overview .node:is([data-system="unix"],[data-system="linux"],[data-system="msdos"]):not(.selected,:hover,:focus-visible) .node-bg {
+html[data-theme] .is-overview .node:is([data-system="unix"],[data-system="linux"],[data-system="msdos"]):not(.selected,:hover,:focus-visible) .node-bg {
   fill: color-mix(in srgb, var(--node-color) 10%, var(--p-node));
   stroke-opacity: .8;
 }
@@ -163,31 +162,29 @@ html[data-theme] .is-overview .node:is(.selected,:hover,:focus-visible) .node-bg
   #overview-groups button { font-size: inherit; }
 }
 @media (min-width:621px) and (max-width:760px) {
-  html:not([data-eva]) .topbar {
+  html[data-theme] .topbar {
     display: grid;
     grid-template-columns: 1fr auto;
     height: auto;
     padding-block: 12px 9px;
     row-gap: 9px;
   }
-  html:not([data-eva]) .topbar .main-nav { grid-column: 1 / -1; grid-row: 2; width: 100%; }
-  html:not([data-eva]) .topbar .main-nav button { flex: 1; }
+  html[data-theme] .topbar .main-nav { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  html[data-theme] .topbar .main-nav button { flex: 1; }
 }
 @media (max-width:760px) {
   .is-overview .map-title { display: none; }
   html:not([data-atlas-fullscreen]) .is-overview .graph-viewport.fits-group { touch-action: pan-y; }
   html:not([data-atlas-fullscreen]) .is-overview .map-main { min-height: calc(100dvh - 212px); }
-  html[data-eva] .is-overview .family-sidebar .section-label { display: none; }
-  html[data-eva]:not([data-atlas-fullscreen]) .is-overview .map-main { min-height: calc(100dvh - 250px); }
   html[data-atlas-fullscreen] .is-overview .map-toolbar { height: auto; }
-  html[data-theme]:not([data-eva]) .is-overview .family-sidebar { padding-block: 6px; }
+  html[data-theme] .is-overview .family-sidebar { padding-block: 6px; }
   html:not([data-atlas-fullscreen]) .is-overview .graph-viewport { flex-basis: 448px; }
 }
 @media (max-width:375px) {
-  html:not([data-eva]) .topbar .brand-symbol,
-  html:not([data-eva]) .topbar .brand strong span { display: none; }
-  html:not([data-eva]) .topbar .brand strong { font-size: 14px; letter-spacing: .5px; }
-  html:not([data-eva]) .topbar { column-gap: 5px; }
+  html[data-theme] .topbar .brand-symbol,
+  html[data-theme] .topbar .brand strong span { display: none; }
+  html[data-theme] .topbar .brand strong { font-size: 14px; letter-spacing: .5px; }
+  html[data-theme] .topbar { column-gap: 5px; }
 }
 @container overview (max-width: 350px) {
   html[data-theme] .is-overview .map-actions .subtle-button { font-size: 10px; padding: 6px 3px; }
