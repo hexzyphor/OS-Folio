@@ -100,6 +100,33 @@ export function layoutTree(nodes, rootId = null, generations = new Map()) {
   return { positions, width: Math.max(600, ...Object.values(positions).map(p => p.x + 160)), height: Math.max(440, row * 88 + 90), ranks };
 }
 
+export function directParents(system, visibleIds, year, influence = true) {
+  const parents = system.parents || [];
+  if (!parents.length) return parents;
+  const allowed = edge => visibleIds.has(edge.id) && edgeActive(edge, system, year) &&
+    (influence || edge.type !== 'influence');
+  if (parents.length === 1) return allowed(parents[0]) ? parents : [];
+  const seen = new Set(), result = [];
+  for (const edge of parents) {
+    if (!allowed(edge)) continue;
+    const key = edge.id + '|' + edge.type;
+    if (!seen.has(key)) { seen.add(key); result.push(edge); }
+  }
+  return result;
+}
+
+// The full tree has no bridged edges or branch filters. Its positions and
+// rendering inputs can be prepared without touching the active viewport.
+export function prepareFullTree(systems, year = 2026) {
+  const list = systems.filter(s => s.year <= year);
+  const ids = new Set(list.map(s => s.id));
+  const nodes = list.map(system => {
+    const parents = directParents(system, ids, year);
+    return parents === system.parents ? system : { ...system, parents };
+  });
+  return { list, ids, nodes, layout: layoutTree(nodes) };
+}
+
 export function layoutChronoTree(nodes, { rootId = null, generations = new Map(), events = [], showEvents = true, maxYear = 2026 } = {}) {
   const { primary, childMap } = layoutForest(nodes, rootId, generations);
   const familyOrder = ['early', 'unix', 'bsd', 'linux', 'apple', 'windows', 'mobile', 'embedded', 'independent', 'china'];

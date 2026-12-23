@@ -112,4 +112,5 @@ To keep the default global OS overview balanced while allowing deep exploration 
 - CSV Git blob: `ff5b7d6df972e152ca677969cb89751dc72909d1`
 - License: GNU Free Documentation License, Version 1.3 or later (`GFDL-1.3-or-later`, archived in `research/linuxtimeline-LICENSE.txt`).
 - Builder: `python3 research/build-linux-timeline.py` → outputs compact `dist/linux-timeline.json` (~84 KB), deduplicating 79 existing canonical nodes (e.g., Debian, Ubuntu, Red Hat, Slackware, Arch, Gentoo, SUSE, Fedora, Knoppix, postmarketOS) and adding **464** additional distributions with start/EOL dates, parent chains, rebased lineages, aliases, and archive references.
-- Loaded lazily when the user enables **Linux 全景 +464** (`Linux Panorama +464`) in the map toolbar, via a Linux system's detail drawer, or via `?linux=full`.
+- Enable **Linux 全景 +464** (`Linux Panorama +464`) in the map toolbar, from a Linux system's detail drawer, or via `?linux=full`. Direct links to added distributions also enable the panorama.
+- After the first paint, the page can fetch the timeline at low priority during idle time (about 19 KB compressed). It skips this on connections reporting Data Saver, 2G or less than 1 Mbps. Only enabling the panorama adds its entries to the catalogue and requests the optional logo metadata.
