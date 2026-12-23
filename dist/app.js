@@ -26,7 +26,8 @@ let branchRoot=null,branchDepth=0,includeInfluence=false,branchSelection=null,gr
 let expandedNodes=new Set(),collapsedNodes=new Set(),visibleGraphIds=new Set(),layoutMode='tree',chronoMeta=null,systemPreview=null,readDisclosure=null;
 const isMapView=()=>view==='tree'||view==='timeline';
 const worldEl=$('#world'),graphSvgEl=$('#graph'),lodCanvasEl=$('#graph-lod-canvas'),minimapCanvasEl=$('#minimap-canvas'),zoomValueEl=$('#zoom-value'),minimapEl=$('#minimap'),chronoRulerEl=$('#chrono-ruler'),chronoTrackEl=$('#chrono-ruler-track');
-let minimapViewEl=null;
+const minimapSvgEl=$('#minimap-svg'),minimapViewEl=$('#minimap-view');
+let minimapWidth=0,minimapHeight=0,minimapScale=0;
 const rulerCache={key:'',scale:-1,ticksLayer:null,bands:[]};
 let cam={x:0,y:0,s:1},targetCam={...cam},positions={},graphW=1180,graphH=720,frame=null,drag=null,moved=false;
 const SVG_NS='http://www.w3.org/2000/svg';
@@ -83,7 +84,19 @@ function toggleSidebar(){
 let trackpadPanUntil=0,safariGestureScale=1;
 function enterSurface(el,duration=380,offsetY=10){if(reduceMotion()||!el?.animate)return;el.getAnimations().forEach(a=>a.cancel());return el.animate(offsetY?[{opacity:0,transform:`translateY(${offsetY}px)`},{opacity:1,transform:'translateY(0)'}]:[{opacity:0},{opacity:1}],{duration,easing:motionEase});}
 function updateNav(){const b=$('.main-nav button.active'),pill=$('.nav-indicator'),nav=$('.main-nav');if(!b||!pill)return;pill.style.width=b.offsetWidth+'px';pill.style.transform=`translateX(${b.offsetLeft}px)`;if(!navInitialized&&nav&&b.offsetWidth>0){navInitialized=true;requestAnimationFrame(()=>nav.classList.add('nav-ready'));}}
-function stopGraphMotion(){if(frame)cancelAnimationFrame(frame);if(graphPanFrame)cancelAnimationFrame(graphPanFrame);if(graphMomentum)cancelAnimationFrame(graphMomentum);frame=graphPanFrame=graphMomentum=null;targetCam={...cam};}
+// Wheel bursts can deliver several deltas before one paint. Interrupt inertia
+// without cancelling the single pending paint for the accumulated deltas.
+function stopCameraAnimation(){
+ if(frame)cancelAnimationFrame(frame);
+ if(graphMomentum)cancelAnimationFrame(graphMomentum);
+ frame=graphMomentum=null;
+}
+function stopGraphMotion(){
+ stopCameraAnimation();
+ if(graphPanFrame)cancelAnimationFrame(graphPanFrame);
+ graphPanFrame=null;
+ targetCam={...cam};
+}
 function setView(next,{renderMap=true}={}){
  systemPreview?.hide();closeBranchSearch(true);
  if(next===view){updateNav();return;}
@@ -311,7 +324,8 @@ function discloseNode(id,action){
  if(!byId[id])return;systemPreview?.hide();
  if(action==='collapse')collapsedNodes.add(id);else{expandedNodes.add(id);collapsedNodes.delete(id);}
  renderGraph(false,{anchor:id,action});
- const control=$(`.node-expand[data-disclosure="${id}"][data-disclosure-action="${action==='collapse'?'expand':'collapse'}"]`)||$(`.node[data-system="${id}"]`);
+ const cluster=mountedNodes.get(id);
+ const control=cluster?.querySelector(`[data-disclosure-action="${action==='collapse'?'expand':'collapse'}"]`)||cluster?.querySelector('.node');
  control?.focus({preventScroll:true});
  const name=byId[id].name;$('#graph-status').textContent=`${name} 的后续分支已${action==='collapse'?'收拢':'展开'}，当前显示 ${visibleGraphIds.size} 个系统。`;
 }
@@ -323,32 +337,97 @@ function nodeControls(system){
  if(info.canExpand)controls.push({action:'expand',label:t(`展开 ${system.name} 的 ${info.hiddenDirectCount} 个直接后继`),mark:'+'});
  return controls.map((c,i)=>`<g class="node-expand node-${c.action}" data-disclosure="${esc(system.id)}" data-disclosure-action="${c.action}" role="button" tabindex="0" aria-label="${esc(c.label)}" aria-expanded="${c.action==='collapse'}" transform="translate(${164+i*25},24)"><rect class="disclosure-hit" x="-12" y="-17" width="25" height="34" rx="12" fill="transparent"/><circle r="10"/><text y="4" text-anchor="middle">${c.mark}</text><title>${esc(c.label)}</title></g>`).join('');
 }
-function animateDisclosure(oldPositions,oldCam,anchor,oldEdges,exitingNodes,action){
- const graphContent=$('#world'),old=oldPositions[anchor],current=positions[anchor];
- if(!old||!current)return;
- cam.x=oldCam.x+(old.x-current.x)*cam.s;cam.y=oldCam.y+(old.y-current.y)*cam.s;targetCam={...cam};transform();
- const newIds=Object.keys(positions).filter(id=>!oldPositions[id]);
- // Skip expensive per-node WAAPI animations when the graph is large or virtualized.
- if(!reduceMotion()&&!scene.virtual&&scene.nodes.length<=80&&(exitingNodes?.length||0)<=60){
-  const shift={x:(oldCam.x-cam.x)/cam.s,y:(oldCam.y-cam.y)/cam.s};
-  for(const cluster of graphContent.querySelectorAll('.node-cluster')){
-   const id=cluster.dataset.nodeId,p=positions[id],before=oldPositions[id]||old;
-   cluster.animate([{transform:`translate(${before.x+shift.x-74}px,${before.y+shift.y-24}px)`,opacity:oldPositions[id]?1:0},{transform:`translate(${p.x-74}px,${p.y-24}px)`,opacity:1}],{duration:400,easing:motionEase});
-  }
-  const edges=graphContent.querySelector('.edges');edges?.animate([{opacity:0},{opacity:1}],{duration:280,delay:90,easing:'ease-out',fill:'backwards'});
-  if(oldEdges){oldEdges.classList.add('edge-ghost');oldEdges.setAttribute('aria-hidden','true');oldEdges.setAttribute('transform',`translate(${shift.x},${shift.y})`);oldEdges.querySelectorAll('[tabindex]').forEach(el=>el.removeAttribute('tabindex'));graphContent.prepend(oldEdges);const fade=oldEdges.animate([{opacity:.55},{opacity:0}],{duration:180,easing:'ease-out'});fade.onfinish=()=>oldEdges.remove();}
-  if(exitingNodes?.length){
-   const ghostLayer=document.createElementNS(SVG_NS,'g');
-   ghostLayer.setAttribute('class','edge-ghost');ghostLayer.setAttribute('aria-hidden','true');
-   for(const {node,pos} of exitingNodes){
-    node.querySelectorAll('[tabindex]').forEach(el=>el.removeAttribute('tabindex'));
-    ghostLayer.appendChild(node);
-    const sx=pos.x+shift.x-74,sy=pos.y+shift.y-24;
-    const tx=sx+(current.x-74-sx)*.35,ty=sy+(current.y-24-sy)*.35;
-    node.animate([{transform:`translate(${sx}px,${sy}px)`,opacity:.85},{transform:`translate(${tx}px,${ty}px)`,opacity:0}],{duration:210,easing:'ease-in',fill:'forwards'});
+// Disclosing a branch changes positions and +/- controls, but leaves each
+// existing system's label, logo and accessible name intact. Reuse those DOM
+// nodes and keep keyboard order consistent with a fresh render.
+function patchTree(previous,labels){
+ showTraceClasses();
+ for(const el of worldEl.querySelectorAll(':scope > .edge-ghost,:scope > .generation-label'))el.remove();
+ if(labels)worldEl.insertBefore(parseSvgGroup(labels),nodesLayerEl);
+ const exiting=[];
+ for(const [id,node] of mountedNodes){
+  if(scene.nodeMap.has(id))continue;
+  exiting.push({node,pos:previous.nodeMap.get(id)});
+  node.remove();
+  mountedNodes.delete(id);
+ }
+ const added=scene.nodes.filter(n=>!mountedNodes.has(n.id));
+ if(added.length){
+  const fragment=parseSvgGroup(added.map(nodeMarkup).join(''));
+  for(const el of fragment.children)mountedNodes.set(el.dataset.nodeId,el);
+ }
+ let cursor=nodesLayerEl.firstElementChild;
+ for(const n of scene.nodes){
+  const el=mountedNodes.get(n.id),before=previous.nodeMap.get(n.id);
+  if(before){
+   if(before.x!==n.x||before.y!==n.y)el.setAttribute('transform',`translate(${n.x-74},${n.y-24})`);
+   n.controls=nodeControls(n.s);
+   if(n.controls!==before.controls){
+    for(const button of el.querySelectorAll('.node-expand'))button.remove();
+    if(n.controls)el.appendChild(parseSvgGroup(n.controls));
    }
-   graphContent.appendChild(ghostLayer);
-   setTimeout(()=>ghostLayer.remove(),230);
+  }
+  if(el!==cursor)nodesLayerEl.insertBefore(el,cursor);
+  cursor=el.nextElementSibling;
+ }
+ const keep=new Set(),newEdges=[];
+ for(const edge of scene.edges){
+  keep.add(edge.key);
+  const path=mountedEdges.get(edge.key);
+  if(!path){newEdges.push(edgeMarkup(edge));continue;}
+  edge.d=edgePath(edge.a,edge.b,edge.isSec);
+  if(path.getAttribute('d')!==edge.d)path.setAttribute('d',edge.d);
+ }
+ for(const [key,path] of mountedEdges){
+  if(!keep.has(key)){path.remove();mountedEdges.delete(key);}
+ }
+ if(newEdges.length){
+  const fragment=parseSvgGroup(newEdges.join(''));
+  for(const path of fragment.children)mountedEdges.set(path.dataset.key,path);
+  edgesContainer.appendChild(fragment);
+ }
+ return exiting;
+}
+const graphAnimations=new Set();
+function playGraphAnimation(el,frames,options){
+ const animation=el.animate(frames,options);
+ graphAnimations.add(animation);
+ animation.onfinish=()=>graphAnimations.delete(animation);
+}
+function animateDisclosure(oldPositions,oldCam,anchor,exiting,action){
+ const old=oldPositions[anchor],current=positions[anchor];
+ if(!old||!current)return;
+ const dx=current.x-old.x,dy=current.y-old.y;
+ cam.x=oldCam.x-dx*cam.s;cam.y=oldCam.y-dy*cam.s;targetCam={...cam};transform();
+ const newIds=Object.keys(positions).filter(id=>!oldPositions[id]);
+ if(!reduceMotion()&&!scene.virtual&&scene.nodes.length<=80&&exiting.length<=60){
+  const visible=(x,y)=>x*cam.s+cam.x>=-110&&x*cam.s+cam.x<=graphSize.width+110&&
+   y*cam.s+cam.y>=-45&&y*cam.s+cam.y<=graphSize.height+45;
+  let moving=false;
+  for(const [id,cluster] of mountedNodes){
+   const p=positions[id],before=oldPositions[id]||old;
+   const x=before.x+dx,y=before.y+dy;
+   if(oldPositions[id]&&x===p.x&&y===p.y)continue;
+   if(!visible(x,y)&&!visible(p.x,p.y))continue;
+   if(oldPositions[id])moving=true;
+   playGraphAnimation(cluster,[
+    {transform:`translate(${x-74}px,${y-24}px)`,opacity:oldPositions[id]?1:0},
+    {transform:`translate(${p.x-74}px,${p.y-24}px)`,opacity:1}
+   ],{duration:245,easing:motionEase});
+  }
+  if(moving)playGraphAnimation(edgesContainer,[{opacity:.18},{opacity:1}],{duration:235,easing:'ease-out'});
+  const leaving=exiting.filter(({pos})=>visible(pos.x+dx,pos.y+dy));
+  if(leaving.length){
+   const ghosts=document.createElementNS(SVG_NS,'g');
+   ghosts.setAttribute('class','edge-ghost');ghosts.setAttribute('aria-hidden','true');
+   for(const {node,pos} of leaving){
+    node.querySelectorAll('[tabindex]').forEach(el=>el.removeAttribute('tabindex'));
+    ghosts.appendChild(node);
+    node.setAttribute('transform',`translate(${pos.x+dx-74},${pos.y+dy-24})`);
+   }
+   worldEl.appendChild(ghosts);
+   const fade=ghosts.animate([{opacity:.8},{opacity:0}],{duration:145,easing:'ease-out'});
+   fade.onfinish=()=>ghosts.remove();
   }
  }
  if(action==='expand'&&newIds.length&&graphSize.width&&graphSize.height){
@@ -368,43 +447,50 @@ function animateDisclosure(oldPositions,oldCam,anchor,oldEdges,exitingNodes,acti
 function openBranch(id,push=true){if(!byId[id])return;if(!matchesActivity(byId[id],statusFilter)){statusFilter='all';refreshGraphDataset();syncActivityControls();}pinnedNodeId=null;resetDisclosure();closeDetail(false);branchRoot=id;if(!branchCounts(id).lineage&&branchCounts(id).influence){includeInfluence=true;$('#branch-influence').checked=true;}activeFamily='all';allExpanded=false;if(!isMapView())setView('tree',{renderMap:false});syncNavigation();renderGraph();if(push)history.pushState(null,'',`#branch/${id}/${branchDepth}`);}
 function activateBranch(b){if(b.dataset.expandAll){branchDepth=0;includeInfluence=b.dataset.influence==='true';$('#branch-depth').value='0';$('#branch-influence').checked=includeInfluence;}openBranch(b.dataset.branch);}
 function clearBranch(){pinnedNodeId=null;resetDisclosure();branchRoot=null;branchSelection=null;allExpanded=false;activeFamily='all';history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
+// The canvas is also the stationary hit area. Its size only changes when
+// the panel resizes, so a branch update never needs a synchronous layout read.
+new ResizeObserver(([entry])=>{
+ const {width,height}=entry.contentRect;
+ if(!width||!height||(width===minimapWidth&&height===minimapHeight))return;
+ minimapWidth=width;minimapHeight=height;
+ if(!overview)renderMinimap();
+}).observe(minimapCanvasEl);
 function renderMinimap(){
- const visible=!overview;
- minimapEl.hidden=!visible;
- if(!visible){minimapViewEl=null;return;}
- const svg=$('#minimap-svg');
- svg.setAttribute('viewBox',`0 0 ${graphW} ${graphH}`);
- if(!minimapViewEl||!svg.contains(minimapViewEl)){
-  svg.innerHTML='<rect id="minimap-view" fill="#6ee7b718" stroke="#6ee7b7" vector-effect="non-scaling-stroke" stroke-width="1.3"/>';
-  minimapViewEl=$('#minimap-view');
+ minimapEl.hidden=!!overview;
+ if(overview||!minimapWidth)return;
+ minimapSvgEl.setAttribute('viewBox',`0 0 ${graphW} ${graphH}`);
+ // Rasterize the bars once. During a pan only the overlaid viewport moves.
+ const cssW=minimapWidth,cssH=minimapHeight;
+ minimapScale=Math.min(cssW/graphW,cssH/graphH);
+ const dpr=Math.min(2,window.devicePixelRatio||1);
+ if(minimapCanvasEl.width!==Math.round(cssW*dpr)||minimapCanvasEl.height!==Math.round(cssH*dpr)){
+  minimapCanvasEl.width=Math.round(cssW*dpr);minimapCanvasEl.height=Math.round(cssH*dpr);
  }
- // Rasterize all node bars onto a tiny HiDPI canvas once instead of mounting 500–2000 SVG rects.
- if(minimapCanvasEl){
-  const rect=minimapEl.getBoundingClientRect();
-  const cssW=Math.max(120,(rect.width||160)-14),cssH=Math.max(70,(rect.height||104)-14);
-  const dpr=Math.min(2,window.devicePixelRatio||1);
-  if(minimapCanvasEl.width!==Math.round(cssW*dpr)||minimapCanvasEl.height!==Math.round(cssH*dpr)){
-   minimapCanvasEl.width=Math.round(cssW*dpr);minimapCanvasEl.height=Math.round(cssH*dpr);
+ const ctx=minimapCanvasEl.getContext('2d');
+ if(ctx){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cssW,cssH);
+  const scale=minimapScale;
+  const ox=(cssW-graphW*scale)/2,oy=(cssH-graphH*scale)/2;
+  const light=document.documentElement.getAttribute('data-theme')==='light'&&document.documentElement.getAttribute('data-eva')!=='true';
+  const rw=Math.max(2,100*scale),rh=Math.max(1.5,20*scale);
+  for(const n of scene.nodes){
+   ctx.globalAlpha=n.id===branchRoot?1:(light?.62:.55);
+   ctx.fillStyle=n.color;
+   ctx.fillRect(ox+(n.x-50)*scale,oy+(n.y-10)*scale,rw,rh);
   }
-  const ctx=minimapCanvasEl.getContext('2d');
-  if(ctx){
-   ctx.setTransform(dpr,0,0,dpr,0,0);
-   ctx.clearRect(0,0,cssW,cssH);
-   const scale=Math.min(cssW/graphW,cssH/graphH);
-   const ox=(cssW-graphW*scale)/2,oy=(cssH-graphH*scale)/2;
-   const light=document.documentElement.getAttribute('data-theme')==='light'&&document.documentElement.getAttribute('data-eva')!=='true';
-   const rw=Math.max(2,100*scale),rh=Math.max(1.5,20*scale);
-   for(const n of scene.nodes){
-    ctx.globalAlpha=n.id===branchRoot?1:(light?.62:.55);
-    ctx.fillStyle=n.color;
-    ctx.fillRect(ox+(n.x-50)*scale,oy+(n.y-10)*scale,rw,rh);
-   }
-   ctx.globalAlpha=1;
-  }
+  ctx.globalAlpha=1;
  }
  updateMinimap();
 }
-function updateMinimap(){if(!minimapViewEl||minimapEl.hidden)return;minimapViewEl.setAttribute('x',-cam.x/cam.s);minimapViewEl.setAttribute('y',-cam.y/cam.s);minimapViewEl.setAttribute('width',graphSize.width/cam.s);minimapViewEl.setAttribute('height',graphSize.height/cam.s);}
+function updateMinimap(){
+ if(!minimapScale||minimapEl.hidden)return;
+ const k=-minimapScale/cam.s;
+ minimapSvgEl.style.transform=`translate3d(${cam.x*k}px,${cam.y*k}px,0)`;
+ const width=String(graphSize.width/cam.s),height=String(graphSize.height/cam.s);
+ if(minimapViewEl.getAttribute('width')!==width)minimapViewEl.setAttribute('width',width);
+ if(minimapViewEl.getAttribute('height')!==height)minimapViewEl.setAttribute('height',height);
+}
 function edgePath(a,b,isSecondary=false){
  const d=b.x-a.x;const start={x:a.x+74,y:a.y};const end={x:b.x-74,y:b.y};
  if(layoutMode==='chrono'){
@@ -1000,12 +1086,12 @@ function syncVirtualViewport(force=false){
  nodesById=mountedNodes;
 }
 function renderGraph(refit=true,options={}){
+ clearGestureRect();
  systemPreview?.hide();stopGraphMotion();
- const oldPositions=positions,oldCam={...cam};
- const oldEdges=options.anchor&&!scene.virtual?$('#world > .edges:not(.edge-ghost)')?.cloneNode(true):null;
- const prevClusters=options.anchor&&options.action==='collapse'&&!reduceMotion()&&!scene.virtual?new Map([...$('#world').querySelectorAll(':scope > .node-cluster, :scope > .nodes-layer > .node-cluster')].map(el=>[el.dataset.nodeId,el])):null;
+ const oldPositions=positions,oldCam={...cam},previous=scene;
+ for(const animation of graphAnimations)animation.cancel();
+ graphAnimations.clear();
  const list=getGraphNodes();
- const exitingNodes=prevClusters?[...prevClusters.entries()].filter(([id])=>!visibleGraphIds.has(id)&&oldPositions[id]).map(([id,el])=>({node:el.cloneNode(true),pos:oldPositions[id]})):null;
  // Layout and edge rendering must use the same visible (possibly bridged) parents.
  const layoutNodes=list.map(s=>({
   id:s.id,name:s.name,family:s.family,year:s.year,endYear:s.endYear,parents:visibleParents(s,visibleGraphIds)
@@ -1062,6 +1148,10 @@ function renderGraph(refit=true,options={}){
  traceActive=false;tracedNodeIds.clear();tracedEdgeKeys.clear();
  if(lodCanvasEl)lodCanvasEl.hidden=true;
 
+ // The timeline and condensed paths have additional layers and labels.
+ // Rebuild those, or when crossing the virtualization threshold.
+ const patch=options.anchor&&layoutMode==='tree'&&!previous.virtual&&!isVirtual&&
+  !bridgeHtml&&!edgesContainer.querySelector('.bridge-label');
  let html='';
  if(layoutMode==='chrono'&&chronoMeta){
   const {minYear,maxYear,yearToX,visibleEvents,eventPositions,eventBandHeight}=chronoMeta;
@@ -1086,7 +1176,7 @@ function renderGraph(refit=true,options={}){
   html+='</g>';
  }
 
- html+=`<g class="edges${layoutMode==='chrono'?' chrono-edges':''}">${isVirtual?'':sEdges.map(edgeMarkup).join('')}${bridgeHtml}</g>`;
+ if(!patch)html+=`<g class="edges${layoutMode==='chrono'?' chrono-edges':''}">${isVirtual?'':sEdges.map(edgeMarkup).join('')}${bridgeHtml}</g>`;
  if(layoutMode==='chrono'&&chronoMeta){
   html+=`<g class="chrono-lifespans" aria-hidden="true">${isVirtual?'':sLifespans.map(l=>`<line class="chrono-lifespan-bar" x1="${l.x1}" y1="${l.y}" x2="${l.x2}" y2="${l.y}" stroke="${l.color}" stroke-width="3"/><line class="chrono-lifespan-end" x1="${l.x2}" y1="${l.y-5}" x2="${l.x2}" y2="${l.y+5}" stroke="${l.color}" stroke-width="2"/>`).join('')}</g>`;
   if(chronoMeta.visibleEvents.length){
@@ -1098,19 +1188,24 @@ function renderGraph(refit=true,options={}){
   }
  }
  if(branchRoot&&list.length&&layoutMode!=='chrono'){const ranks=[...new Set(graphRanks.values())].sort((a,b)=>a-b);for(const rank of ranks)html+=`<text class="generation-label" x="${115+rank*240}" y="32" text-anchor="middle">${esc(t(rank===0?'起点 / 来源':`分支层级 ${rank}`))}</text>`;}
- html+=`<g class="nodes-layer">${isVirtual?'':sNodes.map(nodeMarkup).join('')}</g>`;
-
- const graphContent=$('#world');graphContent.getAnimations().forEach(a=>a.cancel());graphContent.classList.remove('has-node-trace');graphContent.innerHTML=html;
- edgesContainer=graphContent.querySelector('.edges');
- nodesLayerEl=graphContent.querySelector('.nodes-layer');
- lifespansLayerEl=graphContent.querySelector('.chrono-lifespans');
- mountedNodes=new Map();mountedEdges=new Map();mountedLifespans=new Map();
+ const graphContent=worldEl;
+ let exitingNodes=[];
+ if(patch){
+  exitingNodes=patchTree(previous,html);
+ }else{
+  html+=`<g class="nodes-layer">${isVirtual?'':sNodes.map(nodeMarkup).join('')}</g>`;
+  graphContent.classList.remove('has-node-trace');graphContent.innerHTML=html;
+  edgesContainer=graphContent.querySelector('.edges');
+  nodesLayerEl=graphContent.querySelector('.nodes-layer');
+  lifespansLayerEl=graphContent.querySelector('.chrono-lifespans');
+  mountedNodes=new Map();mountedEdges=new Map();mountedLifespans=new Map();
+  if(!isVirtual){
+   for(const cluster of nodesLayerEl.children)mountedNodes.set(cluster.dataset.nodeId,cluster);
+   for(const edge of edgesContainer.querySelectorAll('.edge'))mountedEdges.set(edge.dataset.key,edge);
+  }
+ }
  eventNodesById=new Map();eventDropsById=new Map();eventsBySystem=new Map();systemsByEvent=new Map();
  activeTracedEdges=new Set();activeTracedNodes=new Set();activeTracedDrops=new Set();
- if(!isVirtual){
-  for(const cluster of nodesLayerEl.querySelectorAll('.node-cluster'))mountedNodes.set(cluster.dataset.nodeId,cluster);
-  if(edgesContainer)for(const edge of edgesContainer.querySelectorAll('.edge'))mountedEdges.set(edge.dataset.key,edge);
- }
  nodesById=mountedNodes;
  for(const evNode of graphContent.querySelectorAll('.chrono-event-node'))eventNodesById.set(evNode.dataset.event,evNode);
  for(const drop of graphContent.querySelectorAll('.chrono-event-drop'))eventDropsById.set(drop.dataset.eventDrop,drop);
@@ -1123,15 +1218,16 @@ function renderGraph(refit=true,options={}){
   }
  }
  if(pinnedNodeId){if(sNodeMap.has(pinnedNodeId))applyNodeTrace(pinnedNodeId,{fullLineage:true,markSelected:true});else pinnedNodeId=null;}
- if(options.anchor)animateDisclosure(oldPositions,oldCam,options.anchor,oldEdges,exitingNodes,options.action);
+ const anchored=options.anchor&&oldPositions[options.anchor]&&positions[options.anchor];
+ if(anchored)animateDisclosure(oldPositions,oldCam,options.anchor,exitingNodes,options.action);
  else if(options.highlightNew&&!isVirtual){if(!reduceMotion()&&isMapView()){for(const [id,cluster]of mountedNodes){if(!oldPositions[id]){const inner=cluster.querySelector('.node');if(inner){inner.style.transformOrigin='74px 24px';inner.animate([{opacity:0,transform:'scale(.9)'},{opacity:1,transform:'scale(1)'}],{duration:300,easing:motionEase});}else cluster.animate([{opacity:0},{opacity:1}],{duration:240,easing:'ease-out'});}}}}
- else if(!options.silent&&!reduceMotion()&&!isVirtual&&isMapView())graphContent.animate([{opacity:.15},{opacity:1}],{duration:240,easing:'ease-out'});
+ else if(!options.silent&&!reduceMotion()&&!isVirtual&&isMapView())playGraphAnimation(graphContent,[{opacity:.15},{opacity:1}],{duration:240,easing:'ease-out'});
 
  $('#visible-count').textContent=overview?`${list.length} / ${systems.length.toLocaleString('en-US')}`:`${list.length} NODES`;
  $('#map-title').textContent=overview?t('精选谱系'):branchRoot?`${byId[branchRoot].name} 的分支`:activeFamily==='all'?(layoutMode==='chrono'?'操作系统谱系时间轴':'操作系统的生命之树'):families[activeFamily].name;const captionWrap=$('.map-caption');if(captionWrap)captionWrap.hidden=list.length>0;if(!list.length)$('#map-caption').textContent=t('没有符合当前筛选的系统');const famTotal=activeFamily==='all'?0:(familyCounts[activeFamily]||0);const famHasHidden=activeFamily!=='all'&&((layoutMode==='chrono'&&famTotal>34)||(linuxPanorama&&activeFamily==='linux'&&famTotal>120)||allExpanded);$('#expand-map').textContent=allExpanded?'返回主干视图':'展开全部系统';$('#expand-map').hidden=!!branchRoot||(activeFamily==='all'&&statusFilter!=='all')||(activeFamily!=='all'&&!famHasHidden);$('#show-events').closest('.switch-label').hidden=layoutMode!=='chrono';$('#branch-context').hidden=!branchRoot;if(branchRoot){$('#branch-heading').textContent=byId[branchRoot].name;$('#branch-summary').textContent=`${branchSelection.total} 个可追踪后继 · 当前显示 ${Math.max(0,list.length-branchSelection.ancestors.size-(list.length?1:0))} 个 · 来源节点以淡色标示`;}
  renderMinimap();syncLayoutModeUI();renderChronoRuler();emitGraphTelemetry();
- if(refit)requestAnimationFrame(()=>fitGraph());
- else if(isVirtual)syncVirtualViewport(true);
+ if(refit)requestAnimationFrame(()=>fitGraph(false,true));
+ else if(isVirtual&&!anchored)syncVirtualViewport(true);
 }
 function chronoBounds(){
  if(layoutMode!=='chrono'||!chronoMeta)return null;
@@ -1158,24 +1254,59 @@ function clampCam(c){
  c.y=Math.max(minY,Math.min(maxY,c.y));
  return c;
 }
+// Keep the grid and controls stationary. Moving the SVG viewport as one layer
+// avoids laying out the descendants of #world on every pointer update.
+function positionGraph(){
+ graphSvgEl.style.transform=`translate3d(${cam.x}px,${cam.y}px,0) scale(${cam.s})`;
+}
+let zoomOutputTimer=0,lastZoomOutput=0;
+function updateZoomOutput(){
+ zoomOutputTimer=0;
+ const text=Math.round(cam.s*100)+'%';
+ if(text===lastZoomText)return;
+ zoomValueEl.textContent=lastZoomText=text;
+ lastZoomOutput=performance.now();
+}
 function transform(){
  systemPreview?.hide();clampCam(cam);
  if(overview?.group)vp.classList.toggle('fits-group',graphH*cam.s<=graphSize.height-87&&graphW*cam.s<=graphSize.width);
- worldEl.setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.s})`);
+ positionGraph();
  const lod=cam.s>=.6?'full':cam.s>=.36?'mid':'far';
  if(lod!==lastLodMode&&graphSvgEl){graphSvgEl.setAttribute('data-lod',lod);lastLodMode=lod;}
- const text=Math.round(cam.s*100)+'%';if(text!==lastZoomText){zoomValueEl.textContent=text;lastZoomText=text;}
+ // Keep the live output readable without replacing its text every frame.
+ if(Math.round(cam.s*100)+'%'!==lastZoomText){
+  if(zoomOutputTimer)clearTimeout(zoomOutputTimer);
+  if(performance.now()-lastZoomOutput>=64)updateZoomOutput();
+  else zoomOutputTimer=setTimeout(updateZoomOutput,68);
+ }
  if(scene.virtual)syncVirtualViewport(false);
- updateMinimap();renderChronoRuler();
+ updateMinimap();if(chronoMeta)renderChronoRuler();
  const now=performance.now();
  if(now-lastCamEventTime>=80){
   lastCamEventTime=now;
   document.dispatchEvent(new CustomEvent('atlas:camchange',{detail:{x:cam.x,y:cam.y,s:cam.s}}));
  }
 }
-function animateCam(){clampCam(targetCam);if(frame)return;if(reduceMotion()){cam={...targetCam};transform();return;}let previous=performance.now();const tick=now=>{const dt=Math.min(40,Math.max(1,now-previous));previous=now;const blend=1-Math.exp(-dt/78);let delta=0;for(const k of ['x','y','s']){const d=targetCam[k]-cam[k];cam[k]+=d*blend;delta+=Math.abs(d)*(k==='s'?100:1);}transform();if(delta>.09&&isMapView())frame=requestAnimationFrame(tick);else{cam={...targetCam};transform();frame=null;}};frame=requestAnimationFrame(tick);}
-
-function fitGraph(showWhole=false){if(!isMapView())return;if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();if(!r.width)return;graphSize={width:r.width,height:r.height};if(layoutMode==='chrono'&&chronoMeta){const topOffset=44,b=chronoBounds();const fitW=r.width/b.width,fitH=(r.height-topOffset-16)/Math.max(1,graphH-42);if(!showWhole){const s=Math.max(minGraphScale(),Math.max(.76,Math.min(Math.max(fitW,fitH),.94)));const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};const anchorId=branchRoot||defaults[activeFamily]||'unix';const anchor=positions[anchorId]||Object.values(positions)[0]||{x:160,y:160};const targetX=branchRoot?120:Math.min(r.width*.18,190);targetCam=clampCam({s,x:targetX-(anchor.x-74)*s,y:(r.height+topOffset)/2-anchor.y*s});}else{const s=Math.max(minGraphScale(),Math.min(fitW,fitH,1.02));const fitsX=b.width*s<=r.width;targetCam=clampCam({s,x:fitsX?(r.width-(b.left+b.right)*s)/2:-b.left*s,y:topOffset-42*s});}animateCam();return;}
+function animateCam(){
+ clampCam(targetCam);
+ if(frame)return;
+ if(reduceMotion()){cam={...targetCam};transform();return;}
+ let previous=performance.now();
+ const tick=now=>{
+  const dt=Math.min(50,Math.max(1,now-previous));previous=now;
+  const blend=1-Math.exp(-dt/58);
+  for(const key of ['x','y','s'])cam[key]+=(targetCam[key]-cam[key])*blend;
+  // Stop once the residual movement is subpixel across the visible region.
+  const ratio=targetCam.s/cam.s;
+  const dx=targetCam.x-cam.x*ratio,dy=targetCam.y-cam.y*ratio;
+  const error=Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dx+(ratio-1)*graphSize.width),Math.abs(dy+(ratio-1)*graphSize.height));
+  if(error>.45&&isMapView())frame=requestAnimationFrame(tick);
+  else{cam={...targetCam};frame=null;}
+  transform();
+ };
+ frame=requestAnimationFrame(tick);
+}
+function fitGraph(showWhole=false,newScene=false){if(!isMapView())return;if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();if(!r.width)return;graphSize={width:r.width,height:r.height};if(layoutMode==='chrono'&&chronoMeta){const topOffset=44,b=chronoBounds();const fitW=r.width/b.width,fitH=(r.height-topOffset-16)/Math.max(1,graphH-42);if(!showWhole){const s=Math.max(minGraphScale(),Math.max(.76,Math.min(Math.max(fitW,fitH),.94)));const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};const anchorId=branchRoot||defaults[activeFamily]||'unix';const anchor=positions[anchorId]||Object.values(positions)[0]||{x:160,y:160};const targetX=branchRoot?120:Math.min(r.width*.18,190);targetCam=clampCam({s,x:targetX-(anchor.x-74)*s,y:(r.height+topOffset)/2-anchor.y*s});}else{const s=Math.max(minGraphScale(),Math.min(fitW,fitH,1.02));const fitsX=b.width*s<=r.width;targetCam=clampCam({s,x:fitsX?(r.width-(b.left+b.right)*s)/2:-b.left*s,y:topOffset-42*s});}animateCam();return;}
  if(overview){
   // Leave a separate bottom row for the selection and zoom controls.
   const pad=overview.group?24:52;
@@ -1196,9 +1327,18 @@ function fitGraph(showWhole=false){if(!isMapView())return;if(graphMomentum)cance
   const anchor=positions[branchRoot]||Object.values(positions)[0]||{x:115,y:90};
   targetCam={s:fitW,x:(r.width-graphW*fitW)/2,y:Math.min(48,r.height/2-anchor.y*fitW)};
  }else targetCam={s,x:(r.width-graphW*s)/2,y:(r.height-graphH*s)/2+5};
+ // A new tree has different coordinates. Start on its root instead of
+ // flying past unrelated systems from the previous scene's camera position.
+ if(newScene){cam={...targetCam};transform();}
+ else animateCam();
+}
+function zoom(factor,px=graphSize.width/2,py=graphSize.height/2){
+ if(graphMomentum)cancelAnimationFrame(graphMomentum);
+ graphMomentum=null;
+ const s=Math.max(minGraphScale(),Math.min(2.8,targetCam.s*factor)),ratio=s/targetCam.s;
+ targetCam=clampCam({s,x:px-(px-targetCam.x)*ratio,y:py-(py-targetCam.y)*ratio});
  animateCam();
 }
-function zoom(factor,px,py){if(graphMomentum)cancelAnimationFrame(graphMomentum);graphMomentum=null;const r=$('#graph-viewport').getBoundingClientRect();px??=r.width/2;py??=r.height/2;const s=Math.max(minGraphScale(),Math.min(2.8,targetCam.s*factor)),ratio=s/targetCam.s;targetCam=clampCam({s,x:px-(px-targetCam.x)*ratio,y:py-(py-targetCam.y)*ratio});animateCam()}
 function setFamily(id){pinnedNodeId=null;resetDisclosure();branchRoot=null;allExpanded=false;activeFamily=id;history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
 function sourceHTML(items){return `<ul class="source-list">${(items||[]).map(x=>`<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a></li>`).join('')}</ul>`}
 function showDrawer(){systemPreview?.hide();closeBranchSearch(true);const detail=$('#detail'),backdrop=$('#drawer-backdrop');const opening=!detail.classList.contains('open');stopGraphMotion();clearTimeout(backdropTimer);backdropAnimation?.cancel();detail.inert=false;backdrop.style.pointerEvents='';backdrop.hidden=false;detail.classList.add('open');document.body.style.overflow='hidden';$('main').inert=true;$('.topbar').inert=true;detail.scrollTop=0;if(opening&&!reduceMotion())backdropAnimation=backdrop.animate([{opacity:0},{opacity:1}],{duration:260,easing:motionEase});enterSurface($('#detail-content'),opening?380:240);$('#detail-close').focus({preventScroll:true});}
@@ -1377,6 +1517,7 @@ graphSvgEl.addEventListener('keydown',e=>{
  }
 });
 fullscreenController=createAtlasFullscreen({getView:()=>view,onChange:()=>{viewAnimation?.cancel();systemPreview?.hide();stopGraphMotion();requestAnimationFrame(()=>{if(isMapView())fitGraph();});}});
+function isGraphMoving(){return !!(frame||graphPanFrame||graphMomentum||pinch||drag?.captured);}
 function queueGraphTransform(){if(graphPanFrame)return;graphPanFrame=requestAnimationFrame(()=>{graphPanFrame=null;transform();});}
 function clearGraphClickSuppression(){clearTimeout(suppressGraphClickTimer);suppressGraphClickTimer=null;suppressGraphClick=false;}
 function startPinch(){
@@ -1423,6 +1564,9 @@ vp.addEventListener('pointermove',e=>{
  targetCam={...cam};queueGraphTransform();
 });
 function endGraphDrag(e){
+ // Touch starts with implicit capture on the SVG child. Its loss bubbles
+ // here when the viewport takes over, while the finger is still moving.
+ if(e.type==='lostpointercapture'&&e.target!==vp)return;
  activePointers.delete(e.pointerId);
  if(pinch){
   if(activePointers.size<2){pinch=null;suppressGraphClick=true;suppressGraphClickTimer=setTimeout(clearGraphClickSuppression,0);}
@@ -1460,45 +1604,60 @@ vp.addEventListener('dblclick',e=>{
  if(hit)setPinnedNode(hit.id);
 });
 window.addEventListener('blur',()=>{activePointers.clear();pinch=null;drag=null;vp.classList.remove('dragging');clearGraphClickSuppression();stopGraphMotion();});
+// Use one coordinate origin throughout a pinch, invalidating it on scroll,
+// resize, a new gesture, or a change of view.
+let gestureRect=null,lastGestureAt=0;
+function clearGestureRect(){gestureRect=null;}
+window.addEventListener('scroll',clearGestureRect,{capture:true,passive:true});
+function gestureBounds(){
+ const now=performance.now();
+ if(!gestureRect||now-lastGestureAt>120)gestureRect=vp.getBoundingClientRect();
+ lastGestureAt=now;
+ return gestureRect;
+}
+function pinchAt(factor,px,py){
+ stopCameraAnimation();
+ const s=Math.max(minGraphScale(),Math.min(2.8,cam.s*factor)),ratio=s/cam.s;
+ cam.s=s;cam.x=px-(px-cam.x)*ratio;cam.y=py-(py-cam.y)*ratio;
+ clampCam(cam);targetCam={...cam};queueGraphTransform();
+}
 vp.addEventListener('wheel',e=>{
- const isFullscreen=!!document.documentElement.dataset.atlasFullscreen;
- const r=vp.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
  if(e.ctrlKey||e.metaKey){
   e.preventDefault();
-  const isTrackpadPinch=e.ctrlKey&&e.deltaMode===0&&Math.abs(e.deltaY)<40;
-  if(isTrackpadPinch){
-   stopGraphMotion();systemPreview?.hide();
-   const factor=Math.max(.75,Math.min(1.35,Math.exp(-e.deltaY*.013)));
-   const s=Math.max(minGraphScale(),Math.min(2.8,cam.s*factor)),ratio=s/cam.s;
-   cam.s=s;cam.x=px-(px-cam.x)*ratio;cam.y=py-(py-cam.y)*ratio;clampCam(cam);targetCam={...cam};queueGraphTransform();
+  const r=gestureBounds(),px=e.clientX-r.left,py=e.clientY-r.top;
+  if(e.ctrlKey&&e.deltaMode===0&&Math.abs(e.deltaY)<40){
+   pinchAt(Math.max(.75,Math.min(1.35,Math.exp(-e.deltaY*.013))),px,py);
   }else zoom(Math.exp(-e.deltaY*.0045),px,py);
   return;
  }
  const now=performance.now();
- const pageCantScroll=document.documentElement.scrollHeight<=window.innerHeight+36;
- const looksLikeTrackpad=Math.abs(e.deltaX)>0||(e.deltaMode===0&&(Math.abs(e.deltaY)<48||!Number.isInteger(e.deltaY)));
- if(isFullscreen||looksLikeTrackpad||now<trackpadPanUntil||pageCantScroll){
-  e.preventDefault();
-  if(looksLikeTrackpad)trackpadPanUntil=now+260;
-  stopGraphMotion();systemPreview?.hide();
-  const mult=e.deltaMode===1?28:e.deltaMode===2?r.height:1;
-  cam.x-=e.deltaX*mult;cam.y-=e.deltaY*mult;clampCam(cam);targetCam={...cam};queueGraphTransform();
- }
+ const trackpad=Math.abs(e.deltaX)>0||(e.deltaMode===0&&(Math.abs(e.deltaY)<48||!Number.isInteger(e.deltaY)));
+ if(!trackpad&&now>=trackpadPanUntil&&!document.documentElement.dataset.atlasFullscreen&&document.documentElement.scrollHeight>window.innerHeight+36)return;
+ e.preventDefault();
+ if(trackpad)trackpadPanUntil=now+260;
+ stopCameraAnimation();
+ const mult=e.deltaMode===1?28:e.deltaMode===2?graphSize.height:1;
+ cam.x-=e.deltaX*mult;cam.y-=e.deltaY*mult;clampCam(cam);targetCam={...cam};queueGraphTransform();
 },{passive:false});
-vp.addEventListener('gesturestart',e=>{e.preventDefault();stopGraphMotion();systemPreview?.hide();safariGestureScale=e.scale||1;},{passive:false});
-vp.addEventListener('gesturechange',e=>{e.preventDefault();const r=vp.getBoundingClientRect(),px=(e.clientX||r.left+r.width/2)-r.left,py=(e.clientY||r.top+r.height/2)-r.top;const next=e.scale||1,factor=Math.max(.75,Math.min(1.35,next/safariGestureScale));safariGestureScale=next;const s=Math.max(minGraphScale(),Math.min(2.8,cam.s*factor)),ratio=s/cam.s;cam.s=s;cam.x=px-(px-cam.x)*ratio;cam.y=py-(py-cam.y)*ratio;clampCam(cam);targetCam={...cam};queueGraphTransform();},{passive:false});
+vp.addEventListener('gesturestart',e=>{e.preventDefault();stopGraphMotion();clearGestureRect();systemPreview?.hide();safariGestureScale=e.scale||1;},{passive:false});
+vp.addEventListener('gesturechange',e=>{
+ e.preventDefault();
+ const r=gestureBounds(),next=e.scale||1;
+ const factor=Math.max(.75,Math.min(1.35,next/safariGestureScale));safariGestureScale=next;
+ pinchAt(factor,(e.clientX||r.left+r.width/2)-r.left,(e.clientY||r.top+r.height/2)-r.top);
+},{passive:false});
 vp.addEventListener('gestureend',e=>{e.preventDefault();safariGestureScale=1;},{passive:false});
 vp.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))stopGraphMotion();if(e.key==='+'||e.key==='='){e.preventDefault();zoom(1.2)}else if(e.key==='-'){e.preventDefault();zoom(.8)}else if(e.key==='Home'){e.preventDefault();fitGraph(true)}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();targetCam.x+=e.key==='ArrowLeft'?60:e.key==='ArrowRight'?-60:0;targetCam.y+=e.key==='ArrowUp'?60:e.key==='ArrowDown'?-60:0;animateCam()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#detail').classList.contains('open'))closeDetail();else if(pinnedNodeId&&!document.querySelector('dialog[open]'))setPinnedNode(null);}if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')&&!$('#detail').classList.contains('open')){e.preventDefault();openSearch()}if(e.key==='Tab'&&$('#detail').classList.contains('open')){const focusables=[...$('#detail').querySelectorAll('button,a[href],input')].filter(x=>!x.hidden);const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 document.addEventListener('click',async e=>{if(e.target.id==='copy-link'){try{await navigator.clipboard.writeText(location.href);toast('链接已复制')}catch{toast('复制不可用，可从浏览器地址栏复制当前链接')}}});
 for(const dialog of $$('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
-window.addEventListener('popstate',route);window.addEventListener('resize',()=>{updateNav();clearTimeout(window.resizeTimer);window.resizeTimer=setTimeout(fitGraph,160)});new ResizeObserver(entries=>{const r=entries[0].contentRect;if(r.width&&r.height){graphSize={width:r.width,height:r.height};
+window.addEventListener('popstate',route);window.addEventListener('resize',()=>{updateNav();clearTimeout(window.resizeTimer);window.resizeTimer=setTimeout(fitGraph,160)});new ResizeObserver(entries=>{clearGestureRect();const r=entries[0].contentRect;if(r.width&&r.height){graphSize={width:r.width,height:r.height};
  if(overview&&isMapView()){
   if(!!overview.group!==compactOverview(r.width))renderGraph(true,{silent:true});
   else fitGraph();
   return;
  }
- if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);$('#world').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.s})`);}if(scene.virtual)syncVirtualViewport(true);renderChronoRuler();}}).observe(vp);new ResizeObserver(updateNav).observe($('.main-nav'));requestAnimationFrame(updateNav);
+ if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);positionGraph();}if(scene.virtual)syncVirtualViewport(true);renderChronoRuler();}}).observe(vp);new ResizeObserver(updateNav).observe($('.main-nav'));requestAnimationFrame(updateNav);
 document.addEventListener('atlas:themechange',()=>{if(canvasLodActive)drawLodCanvas();renderMinimap();});
 $('#sidebar-toggle')?.addEventListener('click',toggleSidebar);
 const branchSearchInput=$('#branch-search'),branchResultsEl=$('#branch-results');
@@ -1530,8 +1689,9 @@ document.addEventListener('pointerdown',e=>{if(branchSearchOpen&&!$('#branch-sea
 $('#branch-depth').onchange=e=>{resetDisclosure();branchDepth=+e.target.value;renderGraph();if(branchRoot)history.replaceState(null,'',`#branch/${branchRoot}/${branchDepth}`)};
 $('#branch-influence').onchange=e=>{resetDisclosure();includeInfluence=e.target.checked;renderGraph()};
 $('#branch-reset').onclick=clearBranch;
-$('#minimap').onclick=e=>{stopGraphMotion();if(!e.detail){fitGraph(true);return}const r=$('#minimap-svg').getBoundingClientRect(),scale=Math.min(r.width/graphW,r.height/graphH);const dx=(r.width-graphW*scale)/2,dy=(r.height-graphH*scale)/2;const x=Math.max(0,Math.min(graphW,(e.clientX-r.left-dx)/scale)),y=Math.max(0,Math.min(graphH,(e.clientY-r.top-dy)/scale));const vr=vp.getBoundingClientRect();targetCam={s:cam.s,x:vr.width/2-x*cam.s,y:vr.height/2-y*cam.s};animateCam()};
+$('#minimap').onclick=e=>{stopGraphMotion();if(!e.detail){fitGraph(true);return}const r=minimapCanvasEl.getBoundingClientRect(),scale=Math.min(r.width/graphW,r.height/graphH);const dx=(r.width-graphW*scale)/2,dy=(r.height-graphH*scale)/2;const x=Math.max(0,Math.min(graphW,(e.clientX-r.left-dx)/scale)),y=Math.max(0,Math.min(graphH,(e.clientY-r.top-dy)/scale));const vr=vp.getBoundingClientRect();targetCam={s:cam.s,x:vr.width/2-x*cam.s,y:vr.height/2-y*cam.s};animateCam()};
 $('#graph').addEventListener('pointerover',e=>{
+ if(isGraphMoving())return;
  const evNode=e.target.closest('.chrono-event-node');
  if(evNode){
   if(e.relatedTarget&&evNode.contains(e.relatedTarget))return;
@@ -1557,7 +1717,7 @@ $('#graph').addEventListener('pointerout',e=>{
  const previous=e.target.closest('.node,.chrono-event-node');
  if(!previous||previous.contains(e.relatedTarget))return;
  const next=e.relatedTarget?.closest?.('.node,.chrono-event-node');
- if(next&&graphSvgEl.contains(next))return; // pointerover applies the next trace directly.
+ if(next&&graphSvgEl.contains(next)&&!isGraphMoving())return; // pointerover applies the next trace directly.
  restoreOrClearTrace();
 });
 $('#graph').addEventListener('pointerleave',restoreOrClearTrace);
@@ -1791,7 +1951,7 @@ async function init(){try{
   input.addEventListener('input',prepareSearchTranslations);
   if(input===document.activeElement||input.value.trim())prepareSearchTranslations();
  }
- systemPreview=createSystemPreview({root:$('#graph'),selector:'.node[data-system], .chrono-event-node[data-event], .graph-event[data-event]',getSystem:id=>byId[id],getEvent:id=>eventById[id],getFamily:id=>families[id]||families.all,logoHTML,esc,safeUrl,openSystem,openEvent});
+ systemPreview=createSystemPreview({root:graphSvgEl,isBusy:isGraphMoving,selector:'.node[data-system], .chrono-event-node[data-event], .graph-event[data-event]',getSystem:id=>byId[id],getEvent:id=>eventById[id],getFamily:id=>families[id]||families.all,logoHTML,esc,safeUrl,openSystem,openEvent});
  $('#system-count').textContent=systems.length;$('#edge-count').textContent=totalEdgeCount;
  renderGraph();if(view==='directory')renderDirectory();requestAnimationFrame(updateNav);
  if($('#search-dialog').open)renderSearch();

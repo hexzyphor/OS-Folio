@@ -1,3 +1,9 @@
+/* The viewport clips the scene after the camera transform. Offscreen cards
+   can move into view even if they start outside the SVG's own bounds. */
+.graph-grid { position: absolute; inset: 0; pointer-events: none; }
+#graph { overflow: visible; transform-origin: 0 0; }
+#minimap-svg { overflow: visible; pointer-events: none; }
+
 /* The landing tree has its own spacing. Detailed graphs retain their
    disclosure controls, minimap and chronological event band. */
 .map-actions [hidden], .overview-selection [hidden], #overview-actions [hidden],

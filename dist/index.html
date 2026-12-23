@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Barlow+Condensed:wght@500;600;700&family=League+Gothic&family=Noto+Serif+SC:wght@700;900&family=Share+Tech+Mono&family=Shippori+Mincho+B1:wght@800&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
 <link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="theme.css?v=20261212-2"><link rel="stylesheet" href="polish.css?v=20261212-5"><link rel="stylesheet" href="family-icons.css?v=20261212-2"><link rel="stylesheet" href="system-preview.css?v=20261212-1"><link rel="stylesheet" href="tree-disclosure.css?v=20261212-1"><link rel="stylesheet" href="bilingual.css"><link rel="stylesheet" href="fullscreen.css"><link rel="stylesheet" href="evangelion.css?v=20261212-7">
-<link rel="stylesheet" href="overview.css?v=1">
+<link rel="stylesheet" href="overview.css?v=2">
 <link rel="preload" as="fetch" href="data.json" crossorigin fetchpriority="low">
 <link rel="preload" as="fetch" href="catalog.json" crossorigin fetchpriority="low">
 <link rel="preload" as="fetch" href="activity.json" crossorigin fetchpriority="low">
@@ -82,9 +82,10 @@
      <div class="eva-hud-telemetry eva-only" id="eva-hud-telemetry" aria-hidden="true" data-no-i18n><span>SECTOR // <b id="eva-hud-sector">ALL-FAMILIES</b></span><span>GRID 64PX</span><span id="eva-hud-coords">POS +0000:+0000</span></div>
      <div class="chrono-ruler-bar" id="chrono-ruler" aria-hidden="true" hidden><div class="chrono-ruler-track" id="chrono-ruler-track"></div></div>
      <canvas id="graph-lod-canvas" class="graph-lod-canvas" aria-hidden="true" hidden></canvas>
-     <svg id="graph" role="group" aria-label="交互式操作系统谱系树"><defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.8" fill="#ffffff" opacity=".07"/></pattern><pattern id="eva-grid" width="64" height="64" patternUnits="userSpaceOnUse"><path class="eva-grid-sub" d="M 64 0 L 0 0 0 64" fill="none" stroke-width="0.6"/><path class="eva-grid-cross" d="M -4 0 H 4 M 0 -4 V 4 M 60 0 H 68 M 0 60 V 68 M 60 64 H 68 M 64 60 V 68" fill="none" stroke-width="1"/></pattern></defs><rect class="std-only" width="100%" height="100%" fill="url(#dots)" pointer-events="none"/><rect class="eva-only" width="100%" height="100%" fill="url(#eva-grid)" pointer-events="none"/><g id="world"></g></svg>
+     <svg class="graph-grid" aria-hidden="true"><defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.8" fill="#ffffff" opacity=".07"/></pattern><pattern id="eva-grid" width="64" height="64" patternUnits="userSpaceOnUse"><path class="eva-grid-sub" d="M 64 0 L 0 0 0 64" fill="none" stroke-width="0.6"/><path class="eva-grid-cross" d="M -4 0 H 4 M 0 -4 V 4 M 60 0 H 68 M 0 60 V 68 M 60 64 H 68 M 64 60 V 68" fill="none" stroke-width="1"/></pattern></defs><rect class="std-only" width="100%" height="100%" fill="url(#dots)" pointer-events="none"/><rect class="eva-only" width="100%" height="100%" fill="url(#eva-grid)" pointer-events="none"/></svg>
+     <svg id="graph" role="group" aria-label="交互式操作系统谱系树"><g id="world"></g></svg>
      <div class="map-caption" hidden><span class="tiny-orbit"></span><span id="map-caption"></span></div>
-     <button class="minimap" id="minimap" aria-label="谱系鸟瞰图，点击快速移动视野" title="点击鸟瞰图，快速移动视野" hidden><span>图谱导航</span><canvas id="minimap-canvas" class="minimap-canvas" aria-hidden="true"></canvas><svg id="minimap-svg" aria-hidden="true" data-no-i18n></svg></button>
+     <button class="minimap" id="minimap" aria-label="谱系鸟瞰图，点击快速移动视野" title="点击鸟瞰图，快速移动视野" hidden><span>图谱导航</span><canvas id="minimap-canvas" class="minimap-canvas" aria-hidden="true"></canvas><svg id="minimap-svg" aria-hidden="true" data-no-i18n><rect id="minimap-view" fill="#6ee7b718" stroke="#6ee7b7" vector-effect="non-scaling-stroke" stroke-width="1.3"/></svg></button>
      <div id="overview-actions" hidden>
       <span class="overview-tip">点选系统追踪关联，点 ••• 查看中间版本。</span>
       <div class="overview-selection" hidden>
@@ -136,6 +137,6 @@
 </dialog>
 <div id="toast" role="status"></div><div id="graph-status" class="sr-only" role="status" aria-live="polite"></div>
 <div class="eva-post eva-only" aria-hidden="true"><div class="eva-post-scanlines"></div><div class="eva-post-vignette"></div><div class="eva-post-grain"></div></div>
-<script type="module" src="app.js?v=overview-1"></script>
+<script type="module" src="app.js?v=motion-1"></script>
 <script type="module" src="evangelion.js?v=20261212-6"></script>
 </body></html>
