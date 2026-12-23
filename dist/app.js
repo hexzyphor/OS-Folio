@@ -1908,8 +1908,9 @@ function prepareTree(items,index){
  }));
 }
 let timelineRequest=null,logoRequest=null;
+const timelineLink=$('#linux-timeline-data');
 function requestTimeline(priority){
- return timelineRequest??=fetchJSON('linux-timeline.json?v=20261212-2',{priority})
+ return timelineRequest??=fetchJSON(timelineLink.href,{priority})
   .catch(error=>{timelineRequest=null;throw error;});
 }
 function prepareTimeline(timeline){
@@ -1932,9 +1933,7 @@ function requestLinuxLogos(){
  }).catch(()=>{logoRequest=null;});
 }
 function preloadPanorama(){
- const connection=navigator.connection;
- if(linuxPanoramaLoading||linuxPanoramaData||connection?.saveData||
-    connection?.effectiveType?.endsWith('2g')||connection?.downlink<1)return;
+ if(linuxPanoramaLoading||linuxPanoramaData)return;
  requestTimeline('low').then(timeline=>whenIdle(()=>{
   if(linuxPanoramaData)return;
   const catalog=prepareTimeline(timeline);
@@ -2035,7 +2034,7 @@ async function init(){try{
  renderGraph();if(view==='directory')renderDirectory();requestAnimationFrame(updateNav);
  if($('#search-dialog').open)renderSearch();
  if(branchSearchOpen)renderBranchResults();
- if(!needsLinux)requestAnimationFrame(()=>whenIdle(preloadPanorama));
+ if(!needsLinux&&timelineLink.media==='all')requestAnimationFrame(()=>whenIdle(preloadPanorama));
  if(fullLinux){
   const hasRoute=!!location.hash;
   if(hasRoute&&!/^#(?:system|branch)\/ldt-/.test(location.hash))route();

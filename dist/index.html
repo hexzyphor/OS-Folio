@@ -14,6 +14,15 @@
 <link rel="preload" as="fetch" href="catalog.json" crossorigin fetchpriority="low">
 <link rel="preload" as="fetch" href="activity.json" crossorigin fetchpriority="low">
 <link rel="preload" as="fetch" href="logo-expansion.json?v=20261212-2" crossorigin fetchpriority="low">
+<link id="linux-timeline-data" rel="preload" as="fetch" href="linux-timeline.json?v=20261212-2" crossorigin fetchpriority="low" media="not all">
+<script>
+{
+ const connection = navigator.connection;
+ if (!document.hidden && !connection?.saveData && !connection?.effectiveType?.endsWith('2g') && !(connection?.downlink < 1)) {
+  document.getElementById('linux-timeline-data').media = 'all';
+ }
+}
+</script>
 </head>
 <body>
 <svg class="icon-defs" aria-hidden="true"><defs>
@@ -137,6 +146,6 @@
 </dialog>
 <div id="toast" role="status"></div><div id="graph-status" class="sr-only" role="status" aria-live="polite"></div>
 <div class="eva-post eva-only" aria-hidden="true"><div class="eva-post-scanlines"></div><div class="eva-post-vignette"></div><div class="eva-post-grain"></div></div>
-<script type="module" src="app.js?v=cold-1"></script>
+<script type="module" src="app.js?v=cold-2"></script>
 <script type="module" src="evangelion.js?v=20261212-6"></script>
 </body></html>
