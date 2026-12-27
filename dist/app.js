@@ -28,10 +28,13 @@ const isMapView=()=>view==='tree'||view==='timeline';
 const worldEl=$('#world'),graphSvgEl=$('#graph'),lodCanvasEl=$('#graph-lod-canvas'),minimapCanvasEl=$('#minimap-canvas'),zoomValueEl=$('#zoom-value'),minimapEl=$('#minimap'),chronoRulerEl=$('#chrono-ruler'),chronoTrackEl=$('#chrono-ruler-track');
 const minimapSvgEl=$('#minimap-svg'),minimapViewEl=$('#minimap-view');
 let minimapWidth=0,minimapHeight=0,minimapScale=0;
+let minimapZoom=0,minimapViewportW=0,minimapViewportH=0;
 const rulerCache={key:'',scale:-1,ticksLayer:null,bands:[]};
-let cam={x:0,y:0,s:1},targetCam={...cam},positions={},graphW=1180,graphH=720,frame=null,drag=null,moved=false;
+let cam={x:0,y:0,s:1},targetCam={...cam},positions={},graphW=1180,graphH=720,frame=null,drag=null;
 const SVG_NS='http://www.w3.org/2000/svg';
 const VIRTUAL_THRESHOLD=100,CANVAS_LOD_VISIBLE_LIMIT=210;
+const touchScreen=matchMedia('(pointer: coarse)');
+const compactTouchTree=()=>touchScreen.matches&&(graphSize.width||window.innerWidth)<600&&layoutMode==='tree';
 let scene={virtual:false,nodes:[],nodeMap:new Map(),edges:[],lifespans:[],inEdges:null,outEdges:null};
 let nodesLayerEl=null,lifespansLayerEl=null,mountedNodes=new Map(),mountedEdges=new Map(),mountedLifespans=new Map();
 let tracedNodeIds=new Set(),tracedEdgeKeys=new Set(),traceActive=false,canvasLodActive=false,mountedBounds=null,lastLodMode='';
@@ -368,14 +371,20 @@ function patchTree(previous,labels){
   node.remove();
   mountedNodes.delete(id);
  }
- const added=scene.nodes.filter(n=>!mountedNodes.has(n.id));
- if(added.length){
-  const fragment=parseSvgGroup(added.map(nodeMarkup).join(''));
-  for(const el of fragment.children)mountedNodes.set(el.dataset.nodeId,el);
+ // Virtual trees add only the missing cards and paths in the new viewport
+ // after the camera has been anchored. Keep the rest of the live SVG intact.
+ if(!scene.virtual){
+  const added=scene.nodes.filter(n=>!mountedNodes.has(n.id));
+  if(added.length){
+   const fragment=parseSvgGroup(added.map(nodeMarkup).join(''));
+   for(const el of fragment.children)mountedNodes.set(el.dataset.nodeId,el);
+  }
  }
  let cursor=nodesLayerEl.firstElementChild;
  for(const n of scene.nodes){
-  const el=mountedNodes.get(n.id),before=previous.nodeMap.get(n.id);
+  const el=mountedNodes.get(n.id);
+  if(!el)continue;
+  const before=previous.nodeMap.get(n.id);
   if(before){
    if(before.x!==n.x||before.y!==n.y)el.setAttribute('transform',`translate(${n.x-74},${n.y-24})`);
    n.controls=nodeControls(n.s);
@@ -384,14 +393,14 @@ function patchTree(previous,labels){
     if(n.controls)el.appendChild(parseSvgGroup(n.controls));
    }
   }
-  if(el!==cursor)nodesLayerEl.insertBefore(el,cursor);
+  if(!scene.virtual&&el!==cursor)nodesLayerEl.insertBefore(el,cursor);
   cursor=el.nextElementSibling;
  }
  const keep=new Set(),newEdges=[];
  for(const edge of scene.edges){
   keep.add(edge.key);
   const path=mountedEdges.get(edge.key);
-  if(!path){newEdges.push(edgeMarkup(edge));continue;}
+  if(!path){if(!scene.virtual)newEdges.push(edgeMarkup(edge));continue;}
   edge.d=edgePath(edge.a,edge.b,edge.isSec);
   if(path.getAttribute('d')!==edge.d)path.setAttribute('d',edge.d);
  }
@@ -416,7 +425,6 @@ function animateDisclosure(oldPositions,oldCam,anchor,exiting,action){
  if(!old||!current)return;
  const dx=current.x-old.x,dy=current.y-old.y;
  cam.x=oldCam.x-dx*cam.s;cam.y=oldCam.y-dy*cam.s;targetCam={...cam};transform();
- const newIds=Object.keys(positions).filter(id=>!oldPositions[id]);
  if(!reduceMotion()&&!scene.virtual&&scene.nodes.length<=80&&exiting.length<=60){
   const visible=(x,y)=>x*cam.s+cam.x>=-110&&x*cam.s+cam.x<=graphSize.width+110&&
    y*cam.s+cam.y>=-45&&y*cam.s+cam.y<=graphSize.height+45;
@@ -425,7 +433,7 @@ function animateDisclosure(oldPositions,oldCam,anchor,exiting,action){
    const p=positions[id],before=oldPositions[id]||old;
    const x=before.x+dx,y=before.y+dy;
    if(oldPositions[id]&&x===p.x&&y===p.y)continue;
-   if(!visible(x,y)&&!visible(p.x,p.y))continue;
+   if(!visible(p.x,p.y)&&(!oldPositions[id]||!visible(x,y)))continue;
    if(oldPositions[id])moving=true;
    playGraphAnimation(cluster,[
     {transform:`translate(${x-74}px,${y-24}px)`,opacity:oldPositions[id]?1:0},
@@ -447,21 +455,32 @@ function animateDisclosure(oldPositions,oldCam,anchor,exiting,action){
    fade.onfinish=()=>ghosts.remove();
   }
  }
- if(action==='expand'&&newIds.length&&graphSize.width&&graphSize.height){
-  const padX=48,padY=48,ax=current.x*cam.s+cam.x,ay=current.y*cam.s+cam.y;
+ if(action==='expand'&&graphSize.width&&graphSize.height){
+  const compact=compactTouchTree();
+  const padX=compact?12:48,top=compact?14:48,bottom=compact?82:48;
+  const ax=current.x*cam.s+cam.x,ay=current.y*cam.s+cam.y;
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
-  for(const id of newIds){const p=positions[id];minX=Math.min(minX,(p.x-74)*cam.s+cam.x);maxX=Math.max(maxX,(p.x+94)*cam.s+cam.x);minY=Math.min(minY,(p.y-24)*cam.s+cam.y);maxY=Math.max(maxY,(p.y+24)*cam.s+cam.y);}
+  for(const p of scene.nodes){
+   if(oldPositions[p.id])continue;
+   minX=Math.min(minX,(p.x-74)*cam.s+cam.x);
+   maxX=Math.max(maxX,(p.x+(compact?118:94))*cam.s+cam.x);
+   minY=Math.min(minY,(p.y-24)*cam.s+cam.y);
+   maxY=Math.max(maxY,(p.y+24)*cam.s+cam.y);
+  }
   let panX=0,panY=0;
-  if(maxX>graphSize.width-padX)panX=Math.max((graphSize.width-padX)-maxX,96-ax);
-  else if(minX<padX)panX=Math.min(padX-minX,(graphSize.width-96)-ax);
-  if(maxY>graphSize.height-padY)panY=Math.max((graphSize.height-padY)-maxY,64-ay);
-  else if(minY<padY)panY=Math.min(padY-minY,(graphSize.height-64)-ay);
-  if((ax<96&&panX<0)||(ax>graphSize.width-96&&panX>0))panX=0;
-  if((ay<64&&panY<0)||(ay>graphSize.height-64&&panY>0))panY=0;
+  const leftLimit=compact?74*cam.s+6:96;
+  if(maxX>graphSize.width-padX)panX=Math.min(0,Math.max(graphSize.width-padX-maxX,leftLimit-ax));
+  else if(minX<padX)panX=Math.max(0,Math.min(padX-minX,graphSize.width-96-ax));
+  // A tall branch already spanning both edges cannot fit by panning. Keep
+  // the tapped control in place instead of jumping toward a distant leaf.
+  if(!(compact&&minY<top&&maxY>graphSize.height-bottom)){
+   if(maxY>graphSize.height-bottom)panY=Math.min(0,Math.max(graphSize.height-bottom-maxY,64-ay));
+   else if(minY<top)panY=Math.max(0,Math.min(top-minY,graphSize.height-64-ay));
+  }
   if(Math.hypot(panX,panY)>12){targetCam={...cam,x:cam.x+panX,y:cam.y+panY};animateCam();}
  }
 }
-function openBranch(id,push=true){if(!byId[id])return;if(!matchesActivity(byId[id],statusFilter)){statusFilter='all';refreshGraphDataset();syncActivityControls();}pinnedNodeId=null;resetDisclosure();closeDetail(false);branchRoot=id;if(!branchCounts(id).lineage&&branchCounts(id).influence){includeInfluence=true;$('#branch-influence').checked=true;}activeFamily='all';allExpanded=false;if(!isMapView())setView('tree',{renderMap:false});syncNavigation();renderGraph();if(push)history.pushState(null,'',`#branch/${id}/${branchDepth}`);}
+function openBranch(id,push=true){if(!byId[id])return;if(!matchesActivity(byId[id],statusFilter)){statusFilter='all';refreshGraphDataset();syncActivityControls();}pinnedNodeId=null;resetDisclosure();closeDetail(false);branchRoot=id;if(!branchCounts(id).lineage&&branchCounts(id).influence){includeInfluence=true;$('#branch-influence').checked=true;}activeFamily='all';allExpanded=false;if(!isMapView())setView('tree',{renderMap:false});syncNavigation();renderGraph(true,{revealBranch:true});if(push)history.pushState(null,'',`#branch/${id}/${branchDepth}`);}
 function activateBranch(b){if(b.dataset.expandAll){branchDepth=0;includeInfluence=b.dataset.influence==='true';$('#branch-depth').value='0';$('#branch-influence').checked=includeInfluence;}openBranch(b.dataset.branch);}
 function clearBranch(){pinnedNodeId=null;resetDisclosure();branchRoot=null;branchSelection=null;allExpanded=false;activeFamily='all';history.replaceState(null,'',location.pathname+location.search);syncNavigation();renderGraph();}
 // The canvas is also the stationary hit area. Its size only changes when
@@ -489,6 +508,7 @@ function renderMinimap(){
   ctx.clearRect(0,0,cssW,cssH);
   const scale=minimapScale;
   const ox=(cssW-graphW*scale)/2,oy=(cssH-graphH*scale)/2;
+  minimapSvgEl.style.transformOrigin=`${ox}px ${oy}px`;
   const light=document.documentElement.getAttribute('data-theme')==='light';
   const rw=Math.max(2,100*scale),rh=Math.max(1.5,20*scale);
   for(const n of scene.nodes){
@@ -503,10 +523,16 @@ function renderMinimap(){
 function updateMinimap(){
  if(!minimapScale||minimapEl.hidden)return;
  const k=-minimapScale/cam.s;
- minimapSvgEl.style.transform=`translate3d(${cam.x*k}px,${cam.y*k}px,0)`;
- const width=String(graphSize.width/cam.s),height=String(graphSize.height/cam.s);
- if(minimapViewEl.getAttribute('width')!==width)minimapViewEl.setAttribute('width',width);
- if(minimapViewEl.getAttribute('height')!==height)minimapViewEl.setAttribute('height',height);
+ // Transform the whole overlay between size changes. Scaling the inner SVG
+ // rectangle on each frame forces a new SVG layout. Rebase to limit stroke drift.
+ const ratio=minimapZoom/cam.s;
+ if(ratio<.82||ratio>1.2||minimapViewportW!==graphSize.width||minimapViewportH!==graphSize.height){
+  minimapViewportW=graphSize.width;minimapViewportH=graphSize.height;
+  minimapZoom=cam.s;
+  minimapViewEl.setAttribute('width',minimapViewportW/minimapZoom);
+  minimapViewEl.setAttribute('height',minimapViewportH/minimapZoom);
+ }
+ minimapSvgEl.style.transform=`translate3d(${cam.x*k}px,${cam.y*k}px,0) scale(${minimapZoom/cam.s})`;
 }
 function edgePath(a,b,isSecondary=false){
  const d=b.x-a.x;const start={x:a.x+74,y:a.y};const end={x:b.x-74,y:b.y};
@@ -948,7 +974,7 @@ function syncVirtualViewport(force=false){
  const W=graphSize.width,H=graphSize.height,s=cam.s;
  const candidates=getViewportCandidates();
  // A fixed 260px buffer can hold more cards outside a distant viewport than inside it.
- const pad=(s<.36?92:260)/Math.max(s,0.08);
+ const pad=(s<.36?92:compactTouchTree()?160:260)/Math.max(s,0.08);
  const vx1=-cam.x/s-pad,vy1=-cam.y/s-pad,vx2=(W-cam.x)/s+pad,vy2=(H-cam.y)/s+pad;
  // Quick count of nodes inside the actual screen viewport (without buffer) to pick SVG vs Canvas Far-LOD.
  const sx1=-cam.x/s-80/s,sy1=-cam.y/s-80/s,sx2=(W-cam.x)/s+80/s,sy2=(H-cam.y)/s+80/s;
@@ -957,7 +983,9 @@ function syncVirtualViewport(force=false){
  const scaleChanged=lastViewportScale!=null&&Math.abs(s-lastViewportScale)>1e-6;
  lastViewportScale=s;
  const canPreview=!force&&!graphSvgEl.contains(document.activeElement)&&s<.36&&(scaleChanged||zoomPreview);
- const countLimit=canPreview?32:CANVAS_LOD_VISIBLE_LIMIT;
+ // A phone often fits only a few dozen cards even at a very low zoom.
+ // Avoid hiding and rebuilding the SVG for a short dip into this range.
+ const countLimit=canPreview?(compactTouchTree()?64:32):CANVAS_LOD_VISIBLE_LIMIT;
  if(candidates.nodes.length>countLimit)for(const n of candidates.nodes){
   if(n.x2>=sx1&&n.x1<=sx2&&n.y2>=sy1&&n.y1<=sy2&&++onScreenCount>CANVAS_LOD_VISIBLE_LIMIT)break;
  }
@@ -1091,7 +1119,7 @@ function renderGraph(refit=true,options={}){
  readDisclosure=null;
 
  // Build pure-JS scene index once for fast lineage tracing, viewport culling, and Canvas Far-LOD.
- const isVirtual=list.length>VIRTUAL_THRESHOLD;
+ const isVirtual=list.length>VIRTUAL_THRESHOLD||(!overview&&!!branchRoot&&compactTouchTree()&&list.length>24);
  const sNodes=[],sNodeMap=new Map(),sEdges=[],sLifespans=[];
  for(const s of list){
   const p=positions[s.id];if(!p)continue;
@@ -1135,10 +1163,10 @@ function renderGraph(refit=true,options={}){
  traceActive=false;tracedNodeIds.clear();tracedEdgeKeys.clear();
  if(lodCanvasEl)lodCanvasEl.hidden=true;
 
- // The timeline and condensed paths have additional layers and labels.
- // Rebuild those, or when crossing the virtualization threshold.
- const patch=options.anchor&&layoutMode==='tree'&&!previous.virtual&&!isVirtual&&
-  !bridgeHtml&&!edgesContainer.querySelector('.bridge-label');
+ // A local disclosure can cross the virtualization threshold. Reuse cards
+ // in either direction unless the old SVG was suspended for a canvas preview.
+ const patch=options.anchor&&layoutMode==='tree'&&!bridgeHtml&&
+  !nodesLayerEl.style.display&&!edgesContainer.querySelector('.bridge-label');
  let html='';
  if(layoutMode==='chrono'&&chronoMeta){
   const {minYear,maxYear,yearToX,visibleEvents,eventPositions,eventBandHeight}=chronoMeta;
@@ -1213,7 +1241,13 @@ function renderGraph(refit=true,options={}){
  $('#visible-count').textContent=overview?`${list.length} / ${systems.length.toLocaleString('en-US')}`:`${list.length} NODES`;
  $('#map-title').textContent=overview?t('精选谱系'):branchRoot?`${byId[branchRoot].name} 的分支`:activeFamily==='all'?(layoutMode==='chrono'?'操作系统谱系时间轴':'操作系统的生命之树'):families[activeFamily].name;const captionWrap=$('.map-caption');if(captionWrap)captionWrap.hidden=list.length>0;if(!list.length)$('#map-caption').textContent=t('没有符合当前筛选的系统');const famTotal=activeFamily==='all'?0:(familyCounts[activeFamily]||0);const famHasHidden=activeFamily!=='all'&&((layoutMode==='chrono'&&famTotal>34)||(linuxPanorama&&activeFamily==='linux'&&famTotal>120)||allExpanded);$('#expand-map').textContent=allExpanded?'返回主干视图':'展开全部系统';$('#expand-map').hidden=!!branchRoot||(activeFamily==='all'&&statusFilter!=='all')||(activeFamily!=='all'&&!famHasHidden);$('#show-events').closest('.switch-label').hidden=layoutMode!=='chrono';$('#branch-context').hidden=!branchRoot;if(branchRoot){$('#branch-heading').textContent=byId[branchRoot].name;$('#branch-summary').textContent=`${branchSelection.total} 个可追踪后继 · 当前显示 ${Math.max(0,list.length-branchSelection.ancestors.size-(list.length?1:0))} 个 · 来源节点以淡色标示`;}
  renderMinimap();syncLayoutModeUI();renderChronoRuler();syncOverviewActions();
- if(refit)requestAnimationFrame(()=>fitGraph(false,true));
+ if(refit)requestAnimationFrame(()=>{
+  fitGraph(false,true);
+  // The branch toolbar may have pushed the tree below the fold on a phone.
+  if(options.revealBranch&&branchRoot&&isMapView()&&compactTouchTree()&&!document.documentElement.dataset.atlasFullscreen){
+   vp.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+ });
  else if(isVirtual&&!anchored)syncVirtualViewport(true);
 }
 function chronoBounds(){
@@ -1303,7 +1337,14 @@ function fitGraph(showWhole=false,newScene=false){if(!isMapView())return;if(grap
   s=Math.max(.78,Math.min(s,1));
   const defaults={linux:'linux',bsd:'bsd',unix:'unix',windows:'windowsnt',apple:'nextstep',mobile:'android',early:'os360',embedded:'freertos',independent:'cpm'};
   const anchor=positions[branchRoot||defaults[activeFamily]]||Object.values(positions)[0]||{x:115,y:90};
-  targetCam={s,x:branchRoot&&r.width>700?35:Math.min(r.width*.28,200)-anchor.x*s,y:(r.width<600?170:r.height/2)-anchor.y*s};
+  let rootX=Math.min(r.width*.28,200);
+  if(branchRoot&&compactTouchTree()){
+   // Include the first child column and its expansion targets on narrow phones.
+   const left=74,right=240+128;
+   s=Math.min(s,Math.max(.6,(r.width-12)/(left+right)));
+   rootX=Math.min(rootX,(r.width-(right-left)*s)/2);
+  }
+  targetCam={s,x:branchRoot&&r.width>700?35:rootX-anchor.x*s,y:(r.width<600?170:r.height/2)-anchor.y*s};
  }else if(graphH>graphW*4){
   const fitW=Math.max(.18,Math.min((r.width-64)/graphW,.68));
   const anchor=positions[branchRoot]||Object.values(positions)[0]||{x:115,y:90};
@@ -1499,43 +1540,66 @@ graphSvgEl.addEventListener('keydown',e=>{
  }
 });
 fullscreenController=createAtlasFullscreen({getView:()=>view,onChange:()=>{viewAnimation?.cancel();systemPreview?.hide();stopGraphMotion();requestAnimationFrame(()=>{if(isMapView())fitGraph();});}});
-function isGraphMoving(){return !!(frame||graphPanFrame||graphMomentum||pinch||drag?.captured);}
+// Releasing pointer capture can send a fresh pointerover to the card under
+// the mouse. Keep suppression through the click and pointerover in this turn.
+function isGraphMoving(){return !!(frame||graphPanFrame||graphMomentum||pinch||drag?.captured||suppressGraphClick);}
 function queueGraphTransform(){if(graphPanFrame)return;graphPanFrame=requestAnimationFrame(()=>{graphPanFrame=null;transform();});}
 function clearGraphClickSuppression(){clearTimeout(suppressGraphClickTimer);suppressGraphClickTimer=null;suppressGraphClick=false;}
+function captureContact(id){
+ // A card can be unmounted while zooming. Keep the gesture on the viewport.
+ try{vp.setPointerCapture(id);}catch{}
+}
+function beginDrag(point,continuing=false){
+ const {x,y,id}=point;
+ drag={x,y,cx:cam.x,cy:cam.y,lastX:x,lastY:y,lastTime:performance.now(),vx:0,vy:0,pointer:id,captured:continuing};
+}
 function startPinch(){
- const pts=[...activePointers.values()];if(pts.length<2)return;
- const r=vp.getBoundingClientRect();
- const dx=pts[1].x-pts[0].x,dy=pts[1].y-pts[0].y;
- const midX=(pts[0].x+pts[1].x)/2-r.left,midY=(pts[0].y+pts[1].y)/2-r.top;
- stopGraphMotion();systemPreview?.hide();
- drag=null;vp.classList.remove('dragging');
- pinch={dist:Math.max(10,Math.hypot(dx,dy)),midX,midY,startCam:{...cam}};
+ const [a,b]=activePointers.values();
+ const r=gestureBounds();
+ stopCameraAnimation();systemPreview?.hide();
+ drag=null;
+ captureContact(a.id);captureContact(b.id);
+ vp.classList.add('dragging');
+ // Keep the world point under the original midpoint fixed. The two records
+ // are updated in place, without rebuilding a pointer list on every move.
+ pinch={a,b,dist:Math.max(10,Math.hypot(b.x-a.x,b.y-a.y)),scale:cam.s,
+  x:((a.x+b.x)/2-r.left-cam.x)/cam.s,y:((a.y+b.y)/2-r.top-cam.y)/cam.s};
 }
 vp.addEventListener('pointerdown',e=>{
- if(e.button!==0||e.target.closest('.node-expand,.bridge-label,.graph-event,.chrono-event-node,button,.zoom-controls,.minimap'))return;
- activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(e.button!==0||e.target.closest('button,.zoom-controls,.minimap'))return;
+ if(e.pointerType!=='touch'&&e.target.closest('.node-expand,.bridge-label,.graph-event,.chrono-event-node'))return;
+ const point={id:e.pointerId,x:e.clientX,y:e.clientY};
+ activePointers.set(e.pointerId,point);
  if(activePointers.size===2){startPinch();return;}
- if(activePointers.size>2||drag||pinch)return;
- stopGraphMotion();targetCam={...cam};
- drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,lastX:e.clientX,lastY:e.clientY,lastTime:performance.now(),vx:0,vy:0,pointer:e.pointerId,captured:false};
- moved=false;
+ if(activePointers.size>2){captureContact(point.id);return;}
+ clearGraphClickSuppression();clearGestureRect();
+ stopCameraAnimation();targetCam={...cam};
+ beginDrag(point);
 });
 vp.addEventListener('pointermove',e=>{
- if(activePointers.has(e.pointerId))activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(pinch&&activePointers.size>=2){
-  const pts=[...activePointers.values()];
-  const r=vp.getBoundingClientRect();
-  const dist=Math.max(10,Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y));
-  const midX=(pts[0].x+pts[1].x)/2-r.left,midY=(pts[0].y+pts[1].y)/2-r.top;
-  const s=Math.max(minGraphScale(),Math.min(2.8,pinch.startCam.s*(dist/pinch.dist)));
-  const ratio=s/pinch.startCam.s;
-  cam.s=s;cam.x=midX-(pinch.midX-pinch.startCam.x)*ratio;cam.y=midY-(pinch.midY-pinch.startCam.y)*ratio;
-  clampCam(cam);targetCam={...cam};moved=true;queueGraphTransform();return;
+ const point=activePointers.get(e.pointerId);
+ if(!point)return;
+ point.x=e.clientX;point.y=e.clientY;
+ if(pinch){
+  const {a,b}=pinch;
+  if(point!==a&&point!==b)return;
+  const r=gestureRect||gestureBounds();
+  const dist=Math.max(10,Math.hypot(b.x-a.x,b.y-a.y));
+  cam.s=Math.max(minGraphScale(),Math.min(2.8,pinch.scale*dist/pinch.dist));
+  cam.x=(a.x+b.x)/2-r.left-pinch.x*cam.s;
+  cam.y=(a.y+b.y)/2-r.top-pinch.y*cam.s;
+  clampCam(cam);Object.assign(targetCam,cam);queueGraphTransform();return;
  }
  if(!drag||drag.pointer!==e.pointerId)return;
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
- if(!moved&&Math.hypot(dx,dy)<=5)return;
- if(!moved){moved=true;systemPreview?.hide();vp.classList.add('dragging');try{vp.setPointerCapture(e.pointerId);drag.captured=true;}catch{}}
+ if(!drag.captured){
+  if(Math.hypot(dx,dy)<=5)return;
+  // An overview that already fits allows native vertical page scrolling.
+  if(e.pointerType==='touch'&&overview?.group&&vp.classList.contains('fits-group')&&
+    !document.documentElement.dataset.atlasFullscreen&&Math.abs(dy)>Math.abs(dx))return;
+  systemPreview?.hide();captureContact(e.pointerId);
+  drag.captured=true;vp.classList.add('dragging');
+ }
  const now=performance.now(),dt=Math.max(8,now-drag.lastTime);
  drag.vx=drag.vx*.35+(e.clientX-drag.lastX)/dt*.65;drag.vy=drag.vy*.35+(e.clientY-drag.lastY)/dt*.65;
  drag.lastX=e.clientX;drag.lastY=e.clientY;drag.lastTime=now;
@@ -1543,28 +1607,35 @@ vp.addEventListener('pointermove',e=>{
  cam.x=rawX;cam.y=rawY;clampCam(cam);
  if(cam.x!==rawX){drag.cx=cam.x;drag.x=e.clientX;drag.vx=0;}
  if(cam.y!==rawY){drag.cy=cam.y;drag.y=e.clientY;drag.vy=0;}
- targetCam={...cam};queueGraphTransform();
+ Object.assign(targetCam,cam);queueGraphTransform();
 });
 function endGraphDrag(e){
  // Touch starts with implicit capture on the SVG child. Its loss bubbles
  // here when the viewport takes over, while the finger is still moving.
  if(e.type==='lostpointercapture'&&e.target!==vp)return;
- activePointers.delete(e.pointerId);
+ if(!activePointers.delete(e.pointerId))return;
  if(pinch){
-  if(activePointers.size<2){pinch=null;suppressGraphClick=true;suppressGraphClickTimer=setTimeout(clearGraphClickSuppression,0);}
+  if(activePointers.size>=2){
+   if(e.pointerId===pinch.a.id||e.pointerId===pinch.b.id)startPinch();
+   return;
+  }
+  pinch=null;
+  // Rebase the remaining finger on the latest camera, with zero velocity.
+  beginDrag(activePointers.values().next().value,true);
   return;
  }
  if(!drag||drag.pointer!==e.pointerId)return;
  const sample=drag;drag=null;vp.classList.remove('dragging');
- if(sample.captured)try{if(vp.hasPointerCapture(sample.pointer))vp.releasePointerCapture(sample.pointer);}catch{}
- if(moved){suppressGraphClick=true;suppressGraphClickTimer=setTimeout(clearGraphClickSuppression,0);}
- if(e.type!=='pointerup'||!moved||reduceMotion()||performance.now()-sample.lastTime>80)return;
+ if(!sample.captured)return;
+ try{if(vp.hasPointerCapture(sample.pointer))vp.releasePointerCapture(sample.pointer);}catch{}
+ suppressGraphClick=true;suppressGraphClickTimer=setTimeout(clearGraphClickSuppression,0);
+ if(e.type!=='pointerup'||reduceMotion()||performance.now()-sample.lastTime>80||Math.hypot(sample.vx,sample.vy)<.018)return;
  let vx=Math.max(-2.2,Math.min(2.2,sample.vx)),vy=Math.max(-2.2,Math.min(2.2,sample.vy)),previous=performance.now(),started=previous;
- const glide=now=>{const dt=Math.min(32,now-previous);previous=now;vx*=Math.exp(-dt/150);vy*=Math.exp(-dt/150);const nextX=cam.x+vx*dt,nextY=cam.y+vy*dt;cam.x=nextX;cam.y=nextY;clampCam(cam);if(cam.x!==nextX)vx=0;if(cam.y!==nextY)vy=0;targetCam={...cam};transform();if(Math.hypot(vx,vy)>.018&&now-started<950&&isMapView())graphMomentum=requestAnimationFrame(glide);else graphMomentum=null;};
+ const glide=now=>{const dt=Math.max(0,Math.min(32,now-previous));previous=now;vx*=Math.exp(-dt/150);vy*=Math.exp(-dt/150);const nextX=cam.x+vx*dt,nextY=cam.y+vy*dt;cam.x=nextX;cam.y=nextY;clampCam(cam);if(cam.x!==nextX)vx=0;if(cam.y!==nextY)vy=0;targetCam={...cam};transform();if(Math.hypot(vx,vy)>.018&&now-started<950&&isMapView())graphMomentum=requestAnimationFrame(glide);else graphMomentum=null;};
  graphMomentum=requestAnimationFrame(glide);
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])vp.addEventListener(event,endGraphDrag);
-vp.addEventListener('click',e=>{if(suppressGraphClick&&e.detail!==0){e.preventDefault();e.stopPropagation();clearGraphClickSuppression();}},true);
+vp.addEventListener('click',e=>{if(suppressGraphClick&&e.detail!==0){e.preventDefault();e.stopPropagation();}},true);
 vp.addEventListener('click',e=>{
  if(e.target.closest('.node,.node-expand,.chrono-event-node,.graph-event,.bridge-label,.zoom-controls,.minimap,button'))return;
  if(canvasLodActive){
@@ -1621,9 +1692,10 @@ vp.addEventListener('wheel',e=>{
  const mult=e.deltaMode===1?28:e.deltaMode===2?graphSize.height:1;
  cam.x-=e.deltaX*mult;cam.y-=e.deltaY*mult;clampCam(cam);targetCam={...cam};queueGraphTransform();
 },{passive:false});
-vp.addEventListener('gesturestart',e=>{e.preventDefault();stopGraphMotion();clearGestureRect();systemPreview?.hide();safariGestureScale=e.scale||1;},{passive:false});
+vp.addEventListener('gesturestart',e=>{e.preventDefault();if(pinch)return;stopGraphMotion();clearGestureRect();systemPreview?.hide();safariGestureScale=e.scale||1;},{passive:false});
 vp.addEventListener('gesturechange',e=>{
  e.preventDefault();
+ if(pinch)return;
  const r=gestureBounds(),next=e.scale||1;
  const factor=Math.max(.75,Math.min(1.35,next/safariGestureScale));safariGestureScale=next;
  pinchAt(factor,(e.clientX||r.left+r.width/2)-r.left,(e.clientY||r.top+r.height/2)-r.top);
@@ -1633,13 +1705,33 @@ vp.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowD
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#detail').classList.contains('open'))closeDetail();else if(pinnedNodeId&&!document.querySelector('dialog[open]'))setPinnedNode(null);}if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')&&!$('#detail').classList.contains('open')){e.preventDefault();openSearch()}if(e.key==='Tab'&&$('#detail').classList.contains('open')){const focusables=[...$('#detail').querySelectorAll('button,a[href],input')].filter(x=>!x.hidden);const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 document.addEventListener('click',async e=>{if(e.target.id==='copy-link'){try{await navigator.clipboard.writeText(location.href);toast('链接已复制')}catch{toast('复制不可用，可从浏览器地址栏复制当前链接')}}});
 for(const dialog of $$('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
-window.addEventListener('popstate',route);window.addEventListener('resize',()=>{updateNav();clearTimeout(window.resizeTimer);window.resizeTimer=setTimeout(fitGraph,160)});new ResizeObserver(entries=>{clearGestureRect();const r=entries[0].contentRect;if(r.width&&r.height){graphSize={width:r.width,height:r.height};
+window.addEventListener('popstate',route);
+let windowWidth=window.innerWidth,resizeTimer;
+window.addEventListener('resize',()=>{
+ // Mobile browser chrome and software keyboards change height while panning.
+ // Only a change in width should reset a touch user's camera.
+ if(touchScreen.matches&&windowWidth===window.innerWidth)return;
+ windowWidth=window.innerWidth;
+ updateNav();clearTimeout(resizeTimer);
+ resizeTimer=setTimeout(()=>{if(!drag&&!pinch)fitGraph();},160);
+});
+new ResizeObserver(entries=>{
+ clearGestureRect();
+ const r=entries[0].contentRect;
+ if(!r.width||!r.height)return;
+ const heightOnly=r.width===graphSize.width;
+ graphSize={width:r.width,height:r.height};
  if(overview&&isMapView()){
   if(!!overview.group!==compactOverview(r.width))renderGraph(true,{silent:true});
-  else fitGraph();
+  else if(!heightOnly||!touchScreen.matches||vp.classList.contains('fits-group'))fitGraph();
   return;
  }
- if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);positionGraph();}if(scene.virtual)syncVirtualViewport(true);renderChronoRuler();}}).observe(vp);new ResizeObserver(updateNav).observe($('.main-nav'));requestAnimationFrame(updateNav);
+ if(layoutMode==='chrono'&&chronoMeta){clampCam(cam);clampCam(targetCam);positionGraph();}
+ if(scene.virtual)syncVirtualViewport(true);
+ updateMinimap();renderChronoRuler();
+}).observe(vp);
+new ResizeObserver(updateNav).observe($('.main-nav'));
+requestAnimationFrame(updateNav);
 document.addEventListener('atlas:themechange',()=>{if(canvasLodActive)drawLodCanvas();renderMinimap();});
 $('#sidebar-toggle')?.addEventListener('click',toggleSidebar);
 const branchSearchInput=$('#branch-search'),branchResultsEl=$('#branch-results');
@@ -1673,7 +1765,7 @@ $('#branch-influence').onchange=e=>{resetDisclosure();includeInfluence=e.target.
 $('#branch-reset').onclick=clearBranch;
 $('#minimap').onclick=e=>{stopGraphMotion();if(!e.detail){fitGraph(true);return}const r=minimapCanvasEl.getBoundingClientRect(),scale=Math.min(r.width/graphW,r.height/graphH);const dx=(r.width-graphW*scale)/2,dy=(r.height-graphH*scale)/2;const x=Math.max(0,Math.min(graphW,(e.clientX-r.left-dx)/scale)),y=Math.max(0,Math.min(graphH,(e.clientY-r.top-dy)/scale));const vr=vp.getBoundingClientRect();targetCam={s:cam.s,x:vr.width/2-x*cam.s,y:vr.height/2-y*cam.s};animateCam()};
 $('#graph').addEventListener('pointerover',e=>{
- if(isGraphMoving())return;
+ if(e.pointerType==='touch'||isGraphMoving())return;
  const evNode=e.target.closest('.chrono-event-node');
  if(evNode){
   if(e.relatedTarget&&evNode.contains(e.relatedTarget))return;
@@ -1696,6 +1788,7 @@ function restoreOrClearTrace(){
  else clearGraphTrace();
 }
 $('#graph').addEventListener('pointerout',e=>{
+ if(e.pointerType==='touch')return;
  const previous=e.target.closest('.node,.chrono-event-node');
  if(!previous||previous.contains(e.relatedTarget))return;
  const next=e.relatedTarget?.closest?.('.node,.chrono-event-node');

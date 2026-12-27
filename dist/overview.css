@@ -3,6 +3,16 @@
 .graph-grid { position: absolute; inset: 0; pointer-events: none; }
 #graph { overflow: visible; transform-origin: 0 0; }
 #minimap-svg { overflow: visible; pointer-events: none; }
+/* On touch screens these overlays stay fixed over the moving tree. */
+@media (pointer: coarse) {
+  html[data-theme] .graph-viewport :is(.minimap, .zoom-controls, .chrono-ruler-bar, .map-caption, .map-hint) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .graph-viewport.dragging .edges.has-trace .edge.traced { animation-play-state: paused; }
+  .node-expand .disclosure-hit { y: -24px; height: 48px; }
+  .node-expand:last-child .disclosure-hit { width: 40px; }
+}
 
 /* The landing tree has its own spacing. Detailed graphs retain their
    disclosure controls, minimap and chronological event band. */
@@ -173,6 +183,14 @@ html[data-theme] .is-overview .node:is(.selected,:hover,:focus-visible) .node-bg
   html[data-theme] .topbar .main-nav button { flex: 1; }
 }
 @media (max-width:760px) {
+  /* Keep the next column's disclosure buttons clear of the minimap. */
+  .graph-viewport .minimap {
+    left: 10px;
+    right: auto;
+    bottom: 12px;
+    width: clamp(76px, calc(100% - 185px), 100px);
+    height: 62px;
+  }
   .is-overview .map-title { display: none; }
   html:not([data-atlas-fullscreen]) .is-overview .graph-viewport.fits-group { touch-action: pan-y; }
   html:not([data-atlas-fullscreen]) .is-overview .map-main { min-height: calc(100dvh - 212px); }
